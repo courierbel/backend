@@ -1,8 +1,30 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { ZodValidationPipe } from 'nestjs-zod';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  app.useGlobalPipes(new ZodValidationPipe());
+  
+  app.enableCors({
+    origin: [
+      'http://localhost:3000',
+      'http://spryfin.by',
+      'https://spryfin.by',
+      'http://178.172.244.168',
+      'http://178.172.244.168:3000',
+      'http://192.168.0.11:3000',
+      'https://xn--e1ajsbm9bl.xn--90ais',
+    ],
+    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
+    credentials: true,
+  });
+
+  app.enableShutdownHooks();
+
   await app.listen(process.env.PORT ?? 3000);
 }
-bootstrap();
+void bootstrap();
+
