@@ -1,0 +1,13 @@
+---
+description: NestJS module and Prisma patterns for this backend
+globs: src/**/*.ts
+alwaysApply: false
+---
+
+# NestJS structure
+
+- Feature modules under `src/<feature>/` with `*.module.ts`, `*.service.ts`, `*.controller.ts`.
+- Shared primitives under `src/common/` (e.g. `DomainError`).
+- Use global `PrismaModule` / `PrismaService`; import generated client from `src/generated/prisma`.
+- Config is validated with Zod in `app-config.schema.ts`; read via `ConfigService<AppConfig, true>` and `{ infer: true }`.
+- Use `APP_PIPE` + `ZodValidationPipe` for request validation (not `APP_GUARD`).

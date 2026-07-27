@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
-import { AppController } from './app.controller';
 import { ConfigModule } from '@nestjs/config';
-import { appConfigSchema } from './config/app-config.schema';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_PIPE } from '@nestjs/core';
 import { ZodValidationPipe } from 'nestjs-zod';
+import { AppController } from './app.controller';
+import { AuthModule } from './auth/auth.module';
+import { appConfigSchema } from './config/app-config.schema';
 import { PrismaModule } from './prisma/prisma.module';
+import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
@@ -19,12 +21,14 @@ import { PrismaModule } from './prisma/prisma.module';
       },
     }),
     PrismaModule,
+    UsersModule,
+    AuthModule,
   ],
 
   controllers: [AppController],
   providers: [
     {
-      provide: APP_GUARD,
+      provide: APP_PIPE,
       useClass: ZodValidationPipe,
     },
   ],

@@ -1,0 +1,51 @@
+---
+description: Auth, users, domain errors, and Zod DTO conventions
+alwaysApply: true
+---
+
+# Auth & API conventions
+
+## Modules
+
+- Put user persistence in `UsersModule` / `UsersService`.
+- Put register/login, bcrypt, and JWT in `AuthModule` / `AuthService`.
+- Do not hash passwords or sign tokens inside `UsersService`.
+
+## DTOs
+
+- Define request bodies with Zod schemas and `createZodDto` from `nestjs-zod`.
+- Prefer `.strict()` on object schemas unless extra keys are intentional.
+
+## Errors
+
+- Services throw `DomainError` subclasses from module `*.errors.ts` files.
+- Controllers map domain errors to Nest HTTP exceptions (`ConflictException`, `UnauthorizedException`, etc.).
+- Never throw `HttpException` (or subclasses) from services.
+
+```ts
+// ❌ BAD — HTTP exception in service
+throw new ConflictException('...');
+
+// ✅ GOOD — domain error in service, HTTP in controller
+throw new UserAlreadyExistsError(phone);
+```
+
+## Auth responses
+
+- `POST /auth/register` → `{ message: string }` only.
+- `POST /auth/login` → `{ user, tokens: { access } }` (no password field on `user`).
+- Access JWT payload: `{ sub: userId, phone }`. Signed with `JWT_SECRET` / `JWT_EXPIRES_IN`.
+
+## Guards
+
+- `JwtAuthGuard` is global (`APP_GUARD`). Routes are protected by default.
+- Guard logic lives in `AuthPipeline` steps under `auth/guards/pipeline/` (public → token → jwt → user → roles).
+- Mark open routes with `@Public()` (`login`, `register`, `healthz`, …).
+- Restrict by role with `@Roles(...)`.
+- Read the authenticated user with `@CurrentUser()`.
+- Pipeline steps throw HTTP exceptions (`UnauthorizedException` / `ForbiddenException`), not domain errors.
+- Feature modules do not import `AuthModule` only for auth protection.
+
+## Docs
+
+- Keep `docs/authorization.md` in sync when changing auth flows or token shape.

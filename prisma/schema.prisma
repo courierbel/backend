@@ -8,12 +8,44 @@ datasource db {
   provider = "postgresql"
 }
 
+enum Role {
+  GUEST
+  CUSTOMER
+  COURIER
+  MODERATOR
+  ADMIN
+}
+
 model User {
   id        Int      @id @default(autoincrement())
-  email     String   @unique
+  phone     String   @unique
   password  String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  role      Role     @default(GUEST)
+
+  courier  Courier?
+  customer Customer?
 
   @@map("users")
+}
+
+model Courier {
+  id     Int  @id @default(autoincrement())
+  title  String?
+
+  userId Int  @unique
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("couriers")
+}
+
+model Customer {
+  id     Int  @id @default(autoincrement())
+  title  String?
+
+  userId Int  @unique
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("customers")
 }
