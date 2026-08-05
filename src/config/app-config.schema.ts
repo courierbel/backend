@@ -14,7 +14,6 @@ export const appConfigSchema = z.object({
   /** Optional override; otherwise built from POSTGRES_* / DB_* vars. */
   DATABASE_URL: z.string().url().optional(),
 
-
   REDIS_HOST: z.string(),
   REDIS_PORT: z.coerce.number().default(6379),
 

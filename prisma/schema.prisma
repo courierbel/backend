@@ -37,7 +37,34 @@ model Courier {
   userId Int  @unique
   user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  courierPresence CourierPresence?
+  routes          Route[]
+
   @@map("couriers")
+}
+
+enum CourierShiftStatus {
+  OFFLINE
+  ONLINE
+  BREAK
+}
+
+enum CourierViehicleType {
+  CAR
+  BIKE
+  FOOT
+}
+
+model CourierPresence {
+  id     Int  @id @default(autoincrement())
+  shiftStatus CourierShiftStatus @default(OFFLINE)
+  vehicleType CourierViehicleType @default(FOOT)
+  lastSeenAt DateTime?
+
+  courierId Int  @unique
+  courier   Courier @relation(fields: [courierId], references: [id], onDelete: Cascade)
+
+  @@map("courier_presences")
 }
 
 model Customer {
@@ -47,5 +74,130 @@ model Customer {
   userId Int  @unique
   user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  legalData CustomerLegalData?
+  senderData CustomerSenderData?
+
+  routes Route[]
+
   @@map("customers")
+}
+
+model CustomerSenderData {
+  id     Int  @id @default(autoincrement())
+
+  address String?
+  latitude Float?
+  longitude Float?
+  phone String?
+  entrance String?
+  floor String?
+  flat String?
+
+  customerId Int  @unique
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("customer_sender_data")
+}
+
+model CustomerLegalData {
+  id     Int  @id @default(autoincrement())
+
+  organizationName String?
+  unp String?
+  address String?
+  phone String?
+  email String?
+  postcode String?
+  responsiblePerson String?
+  basedOn String?
+  currentAccount String?
+  bankName String?
+  bankBin String?
+  bankAddress String?
+  bankPostcode String?
+
+  
+  customerId Int  @unique
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("customer_legal_data")
+}
+
+model Route {
+  id                 Int      @id @default(autoincrement())
+  paymentAmount      Int      @default(0)
+  distance           Int      @default(0)
+  customerId Int      @unique
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  courierId Int?
+  courier   Courier? @relation(fields: [courierId], references: [id], onDelete: SetNull)
+
+  waypoints Waypoint[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("routes")
+}
+
+enum WaypointType {
+  DELIVERY
+  PICKUP
+  RETURN
+}
+
+model Waypoint {
+  id     Int  @id @default(autoincrement())
+  address String
+  latitude Float
+  longitude Float
+  entrance String
+  floor String?
+  apartment String?
+  waypointType WaypointType?
+  arrivalStart DateTime?
+  arrivalEnd DateTime?
+  actualArrivalTime DateTime?
+  comment String?
+
+  routeId Int
+  route   Route @relation(fields: [routeId], references: [id], onDelete: Cascade)
+
+  deliveries DeliveryOnWaypoint[]
+
+  @@map("waypoints")
+}
+
+model Delivery {
+  id     Int  @id @default(autoincrement())
+
+  waypoints DeliveryOnWaypoint[]
+
+  items DeliveryItem[]
+
+  @@map("deliveries")
+}
+
+model DeliveryOnWaypoint {
+  id     Int  @id @default(autoincrement())
+  deliveryId Int
+  delivery Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  waypointId Int
+  waypoint Waypoint @relation(fields: [waypointId], references: [id], onDelete: Cascade)
+
+  @@map("delivery_on_waypoints")
+}
+
+model DeliveryItem {
+  id     Int  @id @default(autoincrement())
+  title String
+  price Int
+  quantity Int @default(1)
+  isPrepared Boolean @default(false)
+  isReturned Boolean @default(false)
+
+  deliveryId Int
+  delivery Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@map("delivery_items")
 }

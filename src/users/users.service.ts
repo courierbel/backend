@@ -1,5 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, Role, Courier, Customer } from '../generated/prisma/client';
+import {
+  Courier,
+  CourierPresence,
+  CourierShiftStatus,
+  Customer,
+  Prisma,
+  Role,
+} from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { UserAlreadyExistsError, UserNotFoundError } from './users.errors';
 
@@ -9,54 +16,63 @@ export type PublicUser = {
   role: Role;
   createdAt: Date;
   updatedAt: Date;
-  courier?: Courier | null;
-  customer?: Customer | null;
+  courier?: PublicCourier | null;
+  customer?: PublicCustomer | null;
 };
+
+export type PublicCourier = Omit<Courier, 'userId'> & {
+  courierPresence: Omit<CourierPresence, 'courierId'> | null;
+};
+
+export type PublicCustomer = Omit<Customer, 'userId'>;
+
+type CreateUserInput = {
+  phone: string;
+  passwordHash: string;
+  title: string;
+  role: Role;
+};
+
+const courierPresenceSelect = {
+  id: true,
+  shiftStatus: true,
+  vehicleType: true,
+  lastSeenAt: true,
+} as const satisfies Prisma.CourierPresenceSelect;
+
+const publicUserSelect = {
+  id: true,
+  phone: true,
+  role: true,
+  createdAt: true,
+  updatedAt: true,
+  courier: {
+    select: {
+      id: true,
+      title: true,
+      courierPresence: {
+        select: courierPresenceSelect,
+      },
+    },
+  },
+  customer: {
+    select: {
+      id: true,
+      title: true,
+    },
+  },
+} as const satisfies Prisma.UserSelect;
 
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(data: {
-    phone: string;
-    passwordHash: string;
-    title: string;
-    role: Role;
-  }): Promise<PublicUser> {
-    console.log(data);
+  async create(data: CreateUserInput): Promise<PublicUser> {
     try {
-      const user = await this.prisma.user.create({
-        data: {
-          phone: data.phone,
-          password: data.passwordHash,
-          role: data.role,
-          ...(data.role === Role.CUSTOMER && {
-            customer: {
-              create: {
-                title: data.title,
-              },
-            },
-          }),
-          ...(data.role === Role.COURIER && {
-            courier: {
-              create: {
-                title: data.title,
-              },
-            },
-          }),
-        },
-        select: {
-          id: true,
-          phone: true,
-          role: true,
-          createdAt: true,
-          updatedAt: true,
-          courier: true,
-          customer: true,
-        },
+      return await this.prisma.user.create({
+        data: this.buildCreateData(data),
+        select: publicUserSelect,
       });
-
-      return user;
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -72,43 +88,68 @@ export class UsersService {
   async findByPhone(phone: string) {
     return this.prisma.user.findUnique({
       where: { phone },
+      select: {
+        ...publicUserSelect,
+        password: true,
+      },
     });
   }
 
   async findByIdOrThrow(id: number): Promise<PublicUser> {
     const user = await this.prisma.user.findUnique({
       where: { id },
-      select: {
-        id: true,
-        phone: true,
-        createdAt: true,
-        updatedAt: true,
-        role: true,
-        courier: true,
-        customer: true,
-      },
+      select: publicUserSelect,
     });
 
     if (!user) {
       throw new UserNotFoundError(id);
     }
 
-    return user;
+    return this.toPublicUser(user);
   }
 
-  toPublicUser(user: {
-    id: number;
-    phone: string;
-    createdAt: Date;
-    updatedAt: Date;
-    role: Role;
-  }): PublicUser {
+  toPublicUser(user: PublicUser & { password?: string }): PublicUser {
     return {
       id: user.id,
       phone: user.phone,
       role: user.role,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
+      ...(user.courier ? { courier: user.courier } : {}),
+      ...(user.customer ? { customer: user.customer } : {}),
     };
+  }
+
+  private buildCreateData(data: CreateUserInput): Prisma.UserCreateInput {
+    const base: Prisma.UserCreateInput = {
+      phone: data.phone,
+      password: data.passwordHash,
+      role: data.role,
+    };
+
+    if (data.role === Role.CUSTOMER) {
+      return {
+        ...base,
+        customer: {
+          create: { title: data.title },
+        },
+      };
+    }
+
+    if (data.role === Role.COURIER) {
+      return {
+        ...base,
+        courier: {
+          create: {
+            title: data.title,
+            courierPresence: {
+              create: { shiftStatus: CourierShiftStatus.OFFLINE },
+            },
+          },
+        },
+      };
+    }
+
+    return base;
   }
 }

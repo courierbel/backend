@@ -5,7 +5,10 @@ import { ZodValidationPipe } from 'nestjs-zod';
 import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
 import { appConfigSchema } from './config/app-config.schema';
+import { CourierPresenceModule } from './courier-presence/courier-presence.module';
+import { CustomerModule } from './customer/customer.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { RoutesModule } from './routes/routes.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -23,6 +26,9 @@ import { UsersModule } from './users/users.module';
     PrismaModule,
     UsersModule,
     AuthModule,
+    CourierPresenceModule,
+    CustomerModule,
+    RoutesModule,
   ],
 
   controllers: [AppController],

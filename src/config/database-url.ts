@@ -18,11 +18,15 @@ export function buildDatabaseUrl(env: DatabaseEnv): string {
   const port = env.DB_PORT ?? 5432;
   const database = env.POSTGRES_DB;
 
+  const hostName = host?.split('.')[1];
+
   if (!user || password === undefined || !host || !database) {
     throw new Error(
       'Database connection is not configured. Set DATABASE_URL or POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, and DB_HOST.',
     );
   }
 
-  return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${encodeURIComponent(database)}?schema=public`;
+  //return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${encodeURIComponent(database)}?schema=public`;
+
+  return `postgresql://${encodeURIComponent(user)}.${hostName}:${encodeURIComponent(password)}@aws-0-eu-west-1.pooler.supabase.com:${port}/postgres`;
 }

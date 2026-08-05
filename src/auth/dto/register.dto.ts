@@ -4,8 +4,7 @@ import { Role } from '../../generated/prisma/client';
 
 export const RegisterSchema = z
   .object({
-    role: z
-      .enum([Role.CUSTOMER, Role.COURIER], { error: 'Неверная роль' }),
+    role: z.enum([Role.CUSTOMER, Role.COURIER], { error: 'Неверная роль' }),
     title: z
       .string({ error: 'Имя не может быть пустым' })
       .min(1, { message: 'Имя должно быть не менее 1 символа' }),

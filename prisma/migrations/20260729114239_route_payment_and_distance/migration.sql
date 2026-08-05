@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "routes" ADD COLUMN     "distance" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "paymentAmount" INTEGER NOT NULL DEFAULT 0;

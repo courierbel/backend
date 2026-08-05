@@ -3,7 +3,9 @@ import {
   ConflictException,
   Controller,
   HttpCode,
+  HttpException,
   HttpStatus,
+  InternalServerErrorException,
   Post,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -52,6 +54,10 @@ export class AuthController {
       throw new UnauthorizedException('Неправильный логин или пароль');
     }
 
-    throw error;
+    if (error instanceof HttpException) {
+      throw error;
+    }
+
+    throw new InternalServerErrorException('Произошла непредвиденная ошибка');
   }
 }

@@ -13,7 +13,7 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get('me')
-  async getMe(@CurrentUser() user: PublicUser) {
+  getMe(@CurrentUser() user: PublicUser) {
     return user;
   }
 
