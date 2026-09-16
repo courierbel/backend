@@ -1,0 +1,2214 @@
+---
+description: "UI/UX design system and implementation rules for the Create Delivery mobile flow"
+globs:
+  - "src/pages/create-delivery/**/*"
+  - "src/widgets/create-delivery-flow/**/*"
+  - "src/features/create-delivery/**/*"
+  - "src/entities/delivery/**/*"
+  - "src/entities/package/**/*"
+  - "src/entities/waypoint/**/*"
+alwaysApply: false
+---
+
+# Create Delivery — Design & UX Rules
+
+## Purpose
+
+This rule defines the UX, visual hierarchy, layout, interaction patterns and implementation requirements for the Create Delivery flow in the mobile application.
+
+The flow MUST remain a multi-step wizard.
+
+Do NOT replace the flow with one large form.
+
+The experience should feel:
+
+- modern
+- clean
+- fast
+- trustworthy
+- lightweight
+- mobile-first
+
+The application is a utility used to create deliveries quickly. Avoid unnecessary decoration and interactions.
+
+Primary principle:
+
+> Clarity over decoration. Speed over animation. Explicit actions over ambiguous controls.
+
+---
+
+# 1. User Flow
+
+The delivery creation flow consists of the following logical stages:
+
+```text
+1. Pickup
+   ↓
+2. Package
+   ↓
+3. Package destination
+   ↓
+4. Package completed
+   ↓
+   ├── Add another package
+   │      ↓
+   │   Package
+   │      ↓
+   │   Package destination
+   │      ↓
+   │   Package completed
+   │
+   └── Continue
+          ↓
+5. Delivery type
+   ↓
+6. Review
+   ↓
+7. Success
+````
+
+The number of package screens depends on the number of packages created.
+
+The user must be able to:
+
+* go back;
+* edit previously entered information;
+* add multiple packages;
+* remove package items;
+* change package type;
+* change delivery type;
+* review all information before submission.
+
+No previously entered data may be lost during navigation.
+
+---
+
+# 2. Screen Structure
+
+Every screen should follow the same high-level structure:
+
+```text
+┌─────────────────────────────────┐
+│                                 │
+│ Header / Progress               │
+│                                 │
+│ Main content                    │
+│                                 │
+│                                 │
+│                                 │
+├─────────────────────────────────┤
+│ Sticky action footer            │
+└─────────────────────────────────┘
+```
+
+The screen consists of:
+
+1. progress/context area;
+2. title;
+3. optional description;
+4. content;
+5. sticky bottom action area.
+
+Do not position the primary CTA arbitrarily inside the content.
+
+---
+
+# 3. Screen Horizontal Padding
+
+Use consistent horizontal screen padding.
+
+Recommended:
+
+```text
+16–20 px
+```
+
+All primary content should align to the same left and right boundaries.
+
+Example:
+
+```text
+|← 16px →|
+    Content
+|← 16px →|
+```
+
+Do not use different horizontal margins for unrelated sections.
+
+---
+
+# 4. Safe Areas
+
+The application must respect:
+
+* iOS safe areas;
+* Android navigation areas;
+* device notches;
+* Dynamic Island;
+* keyboard safe area.
+
+The sticky footer must include bottom safe-area padding.
+
+---
+
+# 5. Typography
+
+Use the existing application typography tokens whenever available.
+
+Do not introduce a new typography system.
+
+Recommended hierarchy:
+
+```text
+Screen title
+28–32 px
+Bold
+
+Section title
+20–24 px
+Semibold/Bold
+
+Body
+16 px
+Regular
+
+Secondary text
+14–16 px
+Regular
+
+Metadata
+12–14 px
+Regular/Medium
+```
+
+Do not use multiple large headings on one screen.
+
+Avoid visual hierarchy such as:
+
+```text
+Куда доставить?
+
+АДРЕС ДОСТАВКИ
+
+Укажите адрес...
+```
+
+Prefer:
+
+```text
+Куда доставить?
+
+Укажите адрес получателя для этой посылки
+```
+
+Use section headings only when they meaningfully group content.
+
+---
+
+# 6. Typography Hierarchy
+
+The visual hierarchy should follow:
+
+```text
+Progress
+    ↓
+Context
+    ↓
+Screen title
+    ↓
+Description
+    ↓
+Section title
+    ↓
+Fields/content
+    ↓
+Metadata
+```
+
+The screen title should be the strongest textual element.
+
+Progress information should never compete with the title.
+
+---
+
+# 7. Spacing System
+
+Use a spacing system based on multiples of 4 or 8.
+
+Preferred values:
+
+```text
+4
+8
+12
+16
+24
+32
+40
+48
+```
+
+Recommended usage:
+
+```text
+Screen horizontal padding:
+16–20
+
+Title → description:
+8
+
+Description → content:
+20–24
+
+Field → field:
+12–16
+
+Section → section:
+24–32
+
+Content → footer:
+24+
+
+Footer padding:
+16
+```
+
+Avoid arbitrary spacing values.
+
+---
+
+# 8. Progress Indicator
+
+Every wizard screen must display the current progress.
+
+Example:
+
+```text
+Шаг 1 из 6
+
+●────○────○────○────○────○
+```
+
+Use the application's primary color for completed/current progress.
+
+Inactive steps should use neutral colors.
+
+The progress indicator must be visually lightweight.
+
+Do not make the progress indicator taller than necessary.
+
+---
+
+# 9. Package Progress
+
+When a flow is working with packages, display package context separately.
+
+Example:
+
+```text
+Шаг 3 из 6
+
+Посылка 2 из 4
+```
+
+The package counter is different from the overall flow progress.
+
+Do not encode package count directly into the main progress indicator.
+
+The user should understand:
+
+```text
+Шаг 3 из 6
+```
+
+means the overall delivery creation stage.
+
+And:
+
+```text
+Посылка 2 из 4
+```
+
+means which package is currently being edited.
+
+---
+
+# 10. Navigation Header
+
+If the screen supports backward navigation, show a back button in the header.
+
+The back action must:
+
+* preserve entered data;
+* navigate to the previous logical screen;
+* never silently reset the current draft.
+
+Do not display a back button on the first step if the parent navigation does not support returning to a previous screen.
+
+---
+
+# 11. Sticky Footer
+
+The primary action must live in a consistent sticky footer.
+
+Recommended:
+
+```text
+┌─────────────────────────────────┐
+│                                 │
+│             CONTENT             │
+│                                 │
+│                                 │
+├─────────────────────────────────┤
+│                                 │
+│ [            Далее            ] │
+│                                 │
+└─────────────────────────────────┘
+```
+
+The footer must:
+
+* respect safe areas;
+* stay visually consistent between screens;
+* not overlap content;
+* work with the keyboard;
+* provide enough touch area;
+* support loading state;
+* support disabled state.
+
+---
+
+# 12. Primary CTA
+
+The primary CTA should use the application's primary color.
+
+Examples:
+
+```text
+Далее
+```
+
+```text
+Добавить посылку
+```
+
+```text
+Создать доставку
+```
+
+Recommended:
+
+```text
+height: 52–56 px
+border-radius: 12–14 px
+```
+
+Use semibold/medium typography.
+
+Do not use excessive text inside the CTA.
+
+Avoid:
+
+```text
+Продолжить заполнение информации о доставке
+```
+
+Prefer:
+
+```text
+Далее
+```
+
+---
+
+# 13. Disabled CTA
+
+When required information is missing, the CTA should be disabled.
+
+Disabled state must be clearly distinguishable from enabled state.
+
+Do not rely only on opacity if it makes the button difficult to read.
+
+The disabled CTA should still maintain accessible contrast where possible.
+
+---
+
+# 14. Loading CTA
+
+During API submission:
+
+```text
+Создание...
+```
+
+or a loading indicator can be shown.
+
+The button must become non-interactive.
+
+Prevent duplicate submissions.
+
+---
+
+# 15. Secondary Actions
+
+Secondary actions must have less visual weight than the primary CTA.
+
+Example:
+
+```text
+[ + Добавить ещё посылку ]
+```
+
+followed by:
+
+```text
+[ Далее ]
+```
+
+Do not make both actions primary blue filled buttons.
+
+Recommended secondary styles:
+
+* outlined;
+* neutral filled;
+* text button.
+
+Use the existing design system.
+
+---
+
+# 16. Inputs
+
+Normal editable inputs should visually look editable.
+
+Preferred:
+
+```text
+background: white
+border: 1px solid neutral
+border-radius: 12px
+height: 52–56px
+```
+
+Do NOT use a strong grey background for normal inputs.
+
+Grey backgrounds should primarily indicate:
+
+* disabled;
+* read-only;
+* inactive.
+
+---
+
+# 17. Input Labels
+
+Every input must have a visible label.
+
+Preferred:
+
+```text
+Адрес
+
+[ Проспект Победителей, 55 ]
+```
+
+Do not rely exclusively on placeholders as labels.
+
+Placeholders should provide examples or hints.
+
+Example:
+
+```text
+Комментарий
+
+[ Например, код домофона... ]
+```
+
+---
+
+# 18. Input States
+
+Inputs should support:
+
+```text
+default
+focused
+filled
+error
+disabled
+read-only
+```
+
+Focused state should be clearly visible.
+
+Error state should include:
+
+* visual indication;
+* error message;
+* accessible error state.
+
+Example:
+
+```text
+Подъезд
+
+[                         ]
+
+Введите подъезд
+```
+
+Do not display only a red border without explaining the problem.
+
+---
+
+# 19. Address Selector
+
+Address selection is a core interaction and should not look like a generic text field.
+
+Preferred:
+
+```text
+Адрес
+
+┌─────────────────────────────────┐
+│ 📍 Проспект Победителей, 55     │
+│    Минск                         │
+└─────────────────────────────────┘
+```
+
+The user must understand that the address can be changed.
+
+If map selection is available, make the action explicit.
+
+Prefer:
+
+```text
+Выбрать на карте
+```
+
+over an unexplained icon-only button.
+
+If an icon is used, it must have an accessible label.
+
+---
+
+# 20. Address Autocomplete
+
+Address search should:
+
+* display search suggestions;
+* clearly indicate the selected address;
+* associate coordinates with the selected address;
+* prevent submission if the address has no valid coordinates.
+
+Do not treat arbitrary text as a valid geocoded address.
+
+The selected address should display enough information to distinguish between similar addresses.
+
+---
+
+# 21. Map Interaction
+
+If the user opens a map to select an address:
+
+The map screen should clearly communicate:
+
+```text
+Выберите место на карте
+```
+
+and provide:
+
+```text
+[ Подтвердить адрес ]
+```
+
+The selected location should be visually obvious.
+
+Do not make users guess whether the map position has been accepted.
+
+---
+
+# 22. Pickup Screen
+
+The pickup screen should answer:
+
+> Откуда забрать?
+
+Recommended layout:
+
+```text
+Шаг 1 из 6
+
+Откуда забрать?
+
+Укажите данные отправителя и адрес,
+откуда курьер заберёт посылки
+
+
+Телефон
+
+[ +375 XX XXX-XX-XX ]
+
+
+Адрес
+
+[ 📍 Проспект Победителей, 55 ]
+
+
+Подъезд       Этаж       Квартира
+
+[ 3 ]          [ 12 ]     [ 145 ]
+
+
+Комментарий
+
+[ Комментарий для курьера ]
+
+
+[ Далее ]
+```
+
+Required:
+
+* phone, if required by business logic;
+* address;
+* latitude;
+* longitude;
+* entrance.
+
+Optional:
+
+* floor;
+* apartment;
+* comment.
+
+Do not overload this screen with unrelated delivery information.
+
+---
+
+# 23. Pickup Information
+
+If the sender's phone number is prefilled from the user profile, make it visually clear whether it is:
+
+* editable;
+* read-only;
+* automatically populated.
+
+Do not make a read-only field look like a disabled field unless necessary.
+
+---
+
+# 24. Package Type Screen
+
+The package type screen should answer:
+
+> Что отправляете?
+
+Use large selection cards.
+
+Recommended:
+
+```text
+Что отправляете?
+
+
+┌─────────────────────────────────┐
+│ Стандартная                 ●  │
+│ Один тип товара                 │
+└─────────────────────────────────┘
+
+
+┌─────────────────────────────────┐
+│ Комбинированная             ○  │
+│ Несколько разных позиций        │
+└─────────────────────────────────┘
+```
+
+The whole card should be tappable.
+
+Do not require tapping only the radio button.
+
+---
+
+# 25. Selection Card
+
+Selection cards must clearly communicate:
+
+* title;
+* description;
+* selected state.
+
+Selected state:
+
+```text
+primary border
++
+subtle primary background
++
+selected indicator
+```
+
+Do not rely only on a small radio button.
+
+---
+
+# 26. Standard Package
+
+A standard package contains one item type.
+
+Recommended UI:
+
+```text
+Что отправляете?
+
+Название товара
+
+[ Документы ]
+
+
+Стоимость
+
+[ 100 BYN ]
+
+
+Количество
+
+[ − ]  1  [ + ]
+
+
+☐ Посылка подготовлена
+```
+
+Keep the form compact.
+
+Do not show unnecessary fields.
+
+---
+
+# 27. Combined Package
+
+A combined package contains multiple different items.
+
+Use a list:
+
+```text
+Товары
+
+┌─────────────────────────────────┐
+│ Джинсы                          │
+│ 1 шт. · 50 BYN             ›   │
+└─────────────────────────────────┘
+
+┌─────────────────────────────────┐
+│ Кепка                           │
+│ 1 шт. · 20 BYN             ›   │
+└─────────────────────────────────┘
+
+
+[ + Добавить товар ]
+```
+
+The list should support:
+
+* add;
+* edit;
+* remove;
+* quantity changes.
+
+---
+
+# 28. Package Item Card
+
+Each item should display:
+
+```text
+Title
+Quantity
+Value
+```
+
+Example:
+
+```text
+Джинсы
+1 шт. · 50 BYN
+```
+
+Do not display excessive metadata.
+
+---
+
+# 29. Package Item Form
+
+The item form should validate:
+
+```text
+title
+required
+minimum length: 1
+
+
+price
+integer
+>= 0
+
+
+quantity
+integer
+> 0
+```
+
+Use numeric keyboard for:
+
+* price;
+* quantity.
+
+---
+
+# 30. Price Formatting
+
+Display monetary values using the application's currency formatting utility.
+
+Do not manually concatenate:
+
+```text
+100 + " BYN"
+```
+
+if the project already has a money formatter.
+
+Prices should be visually easy to scan.
+
+Example:
+
+```text
+100 BYN
+```
+
+rather than:
+
+```text
+Стоимость товара составляет 100 BYN
+```
+
+---
+
+# 31. Quantity Selector
+
+For quantities, prefer a stepper:
+
+```text
+[ − ]  1  [ + ]
+```
+
+The touch targets for `+` and `−` must be comfortable.
+
+Do not allow quantity below 1.
+
+---
+
+# 32. Package Destination Screen
+
+The destination screen should answer:
+
+> Куда доставить?
+
+Recommended layout:
+
+```text
+Посылка 1 из 2
+
+Куда доставить?
+
+Укажите адрес получателя для этой посылки
+
+
+Посылка
+
+Документы × 1
+Стоимость: 100 BYN
+
+
+Адрес доставки
+
+[ 📍 пр-т Победителей, 100 ]
+
+
+Подъезд       Этаж       Квартира
+
+[ 1 ]          [ 1 ]      [ 1 ]
+
+
+Комментарий
+
+[ Код домофона... ]
+
+
+[ Далее ]
+```
+
+The package summary should be compact.
+
+Do not repeat the entire package form.
+
+---
+
+# 33. Destination Address
+
+Each package MUST have its own destination.
+
+Do not imply that all packages are delivered to the same address.
+
+If multiple packages exist, the current package context must remain visible.
+
+---
+
+# 34. Package Completion Screen
+
+After completing a package, show a confirmation summary.
+
+Recommended:
+
+```text
+✓ Посылка готова
+
+Посылка 1
+
+┌─────────────────────────────────┐
+│ Документы                       │
+│ 1 шт. · 100 BYN                 │
+│                                 │
+│ 📍 пр-т Победителей, 100        │
+│ Подъезд 1 · Этаж 1 · Квартира 1 │
+└─────────────────────────────────┘
+
+
+[ + Добавить ещё посылку ]
+
+[ Далее ]
+```
+
+Avoid large empty areas.
+
+The user should be able to verify the package without navigating backward.
+
+---
+
+# 35. Add Another Package
+
+The secondary action:
+
+```text
++ Добавить ещё посылку
+```
+
+should be visually lighter than:
+
+```text
+Далее
+```
+
+When tapped:
+
+```text
+current package
+    ↓
+create new package
+    ↓
+Package Type
+```
+
+Existing packages must remain unchanged.
+
+---
+
+# 36. Multiple Packages
+
+When there are multiple packages, each package should be treated as an independent delivery destination.
+
+Conceptually:
+
+```text
+Pickup
+    ↓
+Package 1
+    ↓
+Destination 1
+    ↓
+Package 2
+    ↓
+Destination 2
+    ↓
+Package 3
+    ↓
+Destination 3
+    ↓
+Delivery type
+```
+
+Do not combine package destinations into one form.
+
+---
+
+# 37. Delivery Type Screen
+
+The delivery type screen should answer:
+
+> Как доставить?
+
+Use cards:
+
+```text
+┌─────────────────────────────────┐
+│ Экспресс                    ○   │
+│ Самая быстрая доставка           │
+│                                 │
+│ ~ 60 мин                   18 BYN│
+└─────────────────────────────────┘
+
+
+┌─────────────────────────────────┐
+│ Стандарт                    ○   │
+│ Баланс цены и скорости           │
+│                                 │
+│ ~ 2–3 часа                 12 BYN│
+└─────────────────────────────────┘
+
+
+┌─────────────────────────────────┐
+│ Эко                         ●   │
+│ Дешевле, доставка дольше        │
+│                                 │
+│ ~ 4–6 часов                  8 BYN│
+└─────────────────────────────────┘
+```
+
+---
+
+# 38. Delivery Type Information
+
+Whenever available, show:
+
+* delivery type;
+* short description;
+* estimated delivery time;
+* price.
+
+The user should be able to make the decision without opening another screen.
+
+---
+
+# 39. Delivery Type Selected State
+
+Selected card should have:
+
+```text
+primary border
++
+subtle primary background
++
+selected indicator
+```
+
+The entire card must be tappable.
+
+---
+
+# 40. Scheduled Delivery
+
+Scheduled delivery should expose date and time controls when selected.
+
+Recommended:
+
+```text
+┌─────────────────────────────────┐
+│ По расписанию               ●   │
+│ Выберите дату и время            │
+│                                 │
+│ Завтра · 14:00–16:00             │
+└─────────────────────────────────┘
+```
+
+After selection:
+
+```text
+Дата
+
+[ Завтра                      › ]
+
+
+Время
+
+[ 14:00 ] — [ 16:00 ]
+```
+
+Do not navigate to another screen if inline selection is sufficient.
+
+---
+
+# 41. Scheduled Validation
+
+Validate:
+
+```text
+arrivalStart < arrivalEnd
+```
+
+The user must not be able to select an invalid time range.
+
+Past dates/times should not be selectable unless explicitly required by business rules.
+
+---
+
+# 42. Review Screen
+
+The review screen is the final verification step.
+
+It must NOT be another editable form.
+
+It should contain summary sections.
+
+Recommended:
+
+```text
+Проверьте данные
+
+
+ОТКУДА
+
+📍 пр-т Победителей, 55
+Подъезд 3 · Этаж 12 · Квартира 145
+
+Изменить ›
+
+
+ПОСЫЛКИ
+
+Посылка 1
+
+Документы × 1
+100 BYN
+
+📍 пр-т Победителей, 100
+
+Изменить ›
+
+
+ДОСТАВКА
+
+Эко
+~ 4–6 часов
+8 BYN
+
+Изменить ›
+
+
+────────────────────
+
+Итого
+8 BYN
+
+
+[ Создать доставку ]
+```
+
+---
+
+# 43. Review Sections
+
+The review screen should contain:
+
+1. pickup;
+2. packages;
+3. destinations;
+4. delivery type;
+5. scheduled time, if applicable;
+6. total price, if available.
+
+Each section must have an Edit action.
+
+---
+
+# 44. Review Editing
+
+When the user taps Edit:
+
+```text
+Review
+  ↓
+Relevant step
+  ↓
+Edit
+  ↓
+Return to Review
+```
+
+The draft must remain intact.
+
+Do not create a separate copy of the delivery data for the Review screen.
+
+---
+
+# 45. Review Price
+
+If the backend provides a final calculated price, display it prominently.
+
+Example:
+
+```text
+Итого
+
+8 BYN
+```
+
+If the price is not available until submission, do not invent a value.
+
+Instead display:
+
+```text
+Стоимость будет рассчитана после создания доставки
+```
+
+only if this is consistent with product requirements.
+
+---
+
+# 46. Success Screen
+
+After successful creation:
+
+```text
+✓
+
+Доставка создана
+
+Ваша доставка успешно создана.
+
+Номер доставки
+#123456
+
+
+[ Посмотреть доставку ]
+
+[ На главную ]
+```
+
+Use the actual identifier returned by the backend.
+
+Do not generate fake identifiers.
+
+---
+
+# 47. Error Handling
+
+If API submission fails:
+
+```text
+Не удалось создать доставку
+
+Проверьте подключение к интернету
+и попробуйте ещё раз.
+
+[ Повторить ]
+```
+
+The draft must remain available.
+
+Never reset the form after a submission error.
+
+---
+
+# 48. Network Loading
+
+For address search:
+
+```text
+loading indicator inside search component
+```
+
+For route creation:
+
+```text
+button disabled
+loading indicator
+Создание...
+```
+
+Do not block unrelated UI unless required.
+
+---
+
+# 49. Empty States
+
+Combined package item list should never show an empty blank area.
+
+Instead:
+
+```text
+Пока нет товаров
+
+Добавьте товары,
+которые находятся в посылке.
+
+[ + Добавить товар ]
+```
+
+The empty state should provide a clear next action.
+
+---
+
+# 50. Error States
+
+Error messages must be:
+
+* specific;
+* short;
+* actionable.
+
+Bad:
+
+```text
+Некорректные данные
+```
+
+Good:
+
+```text
+Введите адрес
+```
+
+Good:
+
+```text
+Введите подъезд
+```
+
+Good:
+
+```text
+Выберите время окончания после времени начала
+```
+
+---
+
+# 51. Accessibility
+
+Every interactive element must have an accessible label.
+
+This includes:
+
+* back buttons;
+* edit buttons;
+* add buttons;
+* map controls;
+* radio buttons;
+* steppers;
+* address selectors;
+* date selectors;
+* time selectors.
+
+Do not rely on icons alone.
+
+Example:
+
+```text
+✏️
+```
+
+must have:
+
+```text
+Изменить адрес
+```
+
+as its accessibility label.
+
+---
+
+# 52. Touch Targets
+
+Interactive elements should have a minimum touch target of approximately:
+
+```text
+44 × 44 px
+```
+
+Do not make:
+
+* radio buttons;
+* close buttons;
+* steppers;
+* map controls;
+* edit actions
+
+too small to comfortably tap.
+
+---
+
+# 53. Keyboard Behavior
+
+When the keyboard is visible:
+
+* focused field must remain visible;
+* footer must move above the keyboard;
+* content must remain scrollable;
+* no field may be hidden behind the keyboard;
+* keyboard dismissal must not lose data.
+
+Use the existing keyboard handling infrastructure.
+
+Do not introduce another keyboard library if the application already has one.
+
+---
+
+# 54. Scroll Behavior
+
+Content-heavy screens must scroll naturally.
+
+Examples:
+
+* combined package;
+* package item list;
+* review screen;
+* address form.
+
+Do not put a long form inside a fixed-height container.
+
+The sticky footer must remain separate from scrollable content.
+
+---
+
+# 55. Animation
+
+Animations should be subtle and purposeful.
+
+Allowed:
+
+* step transition;
+* selection state;
+* expanding scheduled delivery;
+* adding/removing package items.
+
+Avoid:
+
+* decorative animations;
+* excessive bouncing;
+* long transitions;
+* animations that delay the next action.
+
+Recommended duration:
+
+```text
+150–250 ms
+```
+
+Use the existing animation tokens if available.
+
+---
+
+# 56. Color System
+
+Use the existing design tokens.
+
+Do not introduce arbitrary colors.
+
+Primary color should be reserved for:
+
+* primary CTA;
+* active progress;
+* selected cards;
+* focused controls;
+* important interactive states.
+
+Neutral colors should be used for:
+
+* borders;
+* backgrounds;
+* secondary text;
+* inactive progress;
+* disabled states.
+
+Avoid making every component blue.
+
+---
+
+# 57. Backgrounds
+
+Prefer a clean neutral background.
+
+Cards and editable inputs can use white backgrounds when appropriate.
+
+Do not use strong grey backgrounds for every input.
+
+A grey input background can make editable controls look disabled.
+
+---
+
+# 58. Borders
+
+Use subtle borders.
+
+Recommended:
+
+```text
+1 px
+neutral color
+```
+
+Selected:
+
+```text
+primary color
+```
+
+Error:
+
+```text
+error color
+```
+
+Avoid heavy borders.
+
+---
+
+# 59. Border Radius
+
+Recommended:
+
+```text
+Input:
+12 px
+
+Card:
+14–16 px
+
+Primary button:
+12–14 px
+```
+
+Use consistent values throughout the flow.
+
+---
+
+# 60. Shadows
+
+Avoid heavy shadows.
+
+Prefer:
+
+```text
+border
++
+subtle background
+```
+
+over large drop shadows.
+
+The application should feel lightweight.
+
+---
+
+# 61. Icons
+
+Use the existing application icon library.
+
+Do not introduce a new icon library.
+
+Icons should:
+
+* have consistent stroke width;
+* have consistent size;
+* communicate a clear meaning;
+* support accessibility.
+
+Recommended sizes:
+
+```text
+16 px
+20 px
+24 px
+```
+
+depending on context.
+
+---
+
+# 62. Icon + Text
+
+Prefer icon + text for ambiguous actions.
+
+Bad:
+
+```text
+[ 🗺 ]
+```
+
+Better:
+
+```text
+[ 📍 Выбрать на карте ]
+```
+
+or:
+
+```text
+[ Выбрать на карте ]
+```
+
+Use icon-only controls only when the icon meaning is universally clear.
+
+---
+
+# 63. Content Writing
+
+Use short, human-readable Russian copy.
+
+Avoid technical terminology:
+
+```text
+Waypoint
+Delivery
+CreateRoute
+Latitude
+Longitude
+```
+
+The user should see:
+
+```text
+Адрес
+Посылка
+Доставка
+Место забора
+```
+
+---
+
+# 64. Titles
+
+Titles should describe the user's task.
+
+Preferred:
+
+```text
+Откуда забрать?
+Что отправляете?
+Куда доставить?
+Тип доставки
+Проверьте данные
+```
+
+Avoid:
+
+```text
+Создание маршрута
+Создание Waypoint
+Параметры Delivery
+```
+
+---
+
+# 65. Descriptions
+
+Descriptions should explain why the user needs to provide information.
+
+Good:
+
+```text
+Укажите адрес, откуда курьер заберёт посылки
+```
+
+Good:
+
+```text
+Укажите адрес получателя для этой посылки
+```
+
+Avoid long paragraphs.
+
+---
+
+# 66. Information Density
+
+The interface should not be unnecessarily sparse.
+
+If a screen has a large unused area, consider whether useful information can be shown:
+
+* package summary;
+* price;
+* ETA;
+* destination;
+* selected options;
+* contextual hint.
+
+Do NOT add decorative content solely to fill space.
+
+---
+
+# 67. Avoid Excessive Headings
+
+Do not structure every field as a section.
+
+Avoid:
+
+```text
+АДРЕС
+
+Адрес
+
+ПОДЪЕЗД
+
+Подъезд
+
+ЭТАЖ
+
+Этаж
+```
+
+Prefer:
+
+```text
+Адрес
+
+[ ... ]
+
+Подъезд      Этаж      Квартира
+
+[ ... ]      [ ... ]   [ ... ]
+```
+
+---
+
+# 68. Group Related Fields
+
+Address metadata should be grouped:
+
+```text
+Подъезд
+Этаж
+Квартира
+```
+
+Use a horizontal layout where the available width is sufficient.
+
+On narrow devices, allow the fields to wrap or stack.
+
+---
+
+# 69. Responsive Layout
+
+The UI must work on different mobile widths.
+
+Do not rely on fixed pixel widths for:
+
+* cards;
+* inputs;
+* buttons.
+
+The content should adapt to:
+
+* small iPhones;
+* large iPhones;
+* Android devices;
+* different font scaling settings.
+
+---
+
+# 70. Long Text
+
+Long addresses and item names must not break the layout.
+
+Use:
+
+* wrapping;
+* truncation where appropriate;
+* expandable content where necessary.
+
+Never allow text to overlap:
+
+* icons;
+* buttons;
+* prices;
+* radio controls.
+
+---
+
+# 71. Long Address
+
+When an address is too long:
+
+```text
+пр-т Победителей, 100, корпус 2,
+Минск
+```
+
+is acceptable.
+
+Do not force the address into one line if doing so reduces readability.
+
+---
+
+# 72. Package Summary
+
+When displaying a package summary, prioritize:
+
+```text
+Package title
+Quantity
+Value
+Destination
+```
+
+Example:
+
+```text
+Документы
+1 шт. · 100 BYN
+
+📍 пр-т Победителей, 100
+```
+
+---
+
+# 73. Multiple Items Summary
+
+For combined packages:
+
+```text
+Джинсы × 1
+Кепка × 1
+Ремень × 2
+
+Общая стоимость: 90 BYN
+```
+
+Avoid showing every editable control on the summary.
+
+---
+
+# 74. Data Consistency
+
+The same information must look consistent everywhere.
+
+For example:
+
+```text
+100 BYN
+```
+
+must be formatted consistently on:
+
+* package screen;
+* package completion;
+* review;
+* delivery history.
+
+Do not use different representations in different screens.
+
+---
+
+# 75. Form State vs Visual State
+
+Do not store calculated visual values as independent state if they can be derived.
+
+Examples:
+
+```text
+package total
+item count
+number of packages
+progress percentage
+```
+
+These should normally be derived from the draft.
+
+---
+
+# 76. Do Not Change Business Logic
+
+UI redesign must not change:
+
+* API contract;
+* DTO structure;
+* validation rules;
+* delivery business rules;
+* package semantics.
+
+If a UX requirement conflicts with the backend contract, document the mismatch rather than silently changing business logic.
+
+---
+
+# 77. Existing Design System
+
+Before implementing any UI change:
+
+1. Inspect existing design tokens.
+2. Inspect existing Button component.
+3. Inspect existing Input component.
+4. Inspect existing Card component.
+5. Inspect existing typography components.
+6. Inspect existing spacing constants.
+7. Inspect existing colors.
+8. Inspect existing icon library.
+9. Reuse existing components wherever possible.
+
+Do not introduce a parallel design system.
+
+---
+
+# 78. Component Reuse
+
+Repeated patterns should be implemented as reusable components.
+
+Examples:
+
+```text
+ProgressIndicator
+StickyActionFooter
+AddressSelector
+AddressFields
+SelectionCard
+PackageSummary
+PackageItemCard
+DeliveryTypeCard
+ReviewSection
+```
+
+Do not copy/paste the same markup between screens.
+
+---
+
+# 79. Component Responsibility
+
+Components should have one clear visual responsibility.
+
+Good:
+
+```text
+DeliveryTypeCard
+PackageSummary
+AddressSelector
+```
+
+Avoid:
+
+```text
+UniversalDeliveryEverythingCard
+```
+
+with many unrelated responsibilities.
+
+---
+
+# 80. FSD Compatibility
+
+Follow the project's existing Feature-Sliced Design structure.
+
+The design rule must not force a new architecture.
+
+Conceptually:
+
+```text
+pages
+  ↓
+widgets
+  ↓
+features
+  ↓
+entities
+  ↓
+shared
+```
+
+UI components should be located at the lowest appropriate FSD layer.
+
+Examples:
+
+```text
+AddressSelector
+→ shared or entities/waypoint
+
+PackageSummary
+→ entities/package
+
+DeliveryTypeCard
+→ features/select-delivery-type or entities/delivery
+
+CreateDeliveryFlow
+→ widgets/create-delivery-flow
+```
+
+Use existing project conventions when deciding the exact location.
+
+---
+
+# 81. Do Not Over-Fragment
+
+Do not create a separate component for every `<View>`.
+
+Extract components when they:
+
+* are reused;
+* contain meaningful behavior;
+* have a clear domain responsibility;
+* improve readability.
+
+Prefer cohesive components over excessive fragmentation.
+
+---
+
+# 82. Testing UI States
+
+Important states should be covered where the project supports component testing.
+
+Test:
+
+```text
+default
+selected
+disabled
+loading
+error
+empty
+long content
+multiple items
+multiple packages
+```
+
+---
+
+# 83. Visual QA
+
+After implementation, check every screen on a real mobile viewport.
+
+Verify:
+
+* title hierarchy;
+* spacing;
+* footer position;
+* keyboard behavior;
+* scrolling;
+* safe areas;
+* selected states;
+* error states;
+* long addresses;
+* long item names;
+* multiple packages.
+
+Do not validate only on a large desktop browser viewport.
+
+---
+
+# 84. Visual Consistency Checklist
+
+All screens should share:
+
+```text
+✓ same horizontal padding
+✓ same typography scale
+✓ same input height
+✓ same border radius
+✓ same CTA height
+✓ same footer
+✓ same progress indicator
+✓ same back navigation
+✓ same spacing system
+✓ same color tokens
+```
+
+---
+
+# 85. UX Checklist
+
+The user should always know:
+
+```text
+Where am I?
+→ progress
+
+What am I doing?
+→ title
+
+Why do I need this?
+→ short description
+
+What do I need to enter?
+→ labels
+
+What happens next?
+→ primary CTA
+
+Can I go back?
+→ back button
+
+Can I change it later?
+→ preserved draft / Edit
+
+What will I pay?
+→ price when available
+```
+
+---
+
+# 86. Final Acceptance Criteria
+
+The Create Delivery UI is considered complete when:
+
+* [ ] The flow remains multi-step.
+* [ ] Each screen has one clear primary purpose.
+* [ ] Screen titles have a consistent hierarchy.
+* [ ] Progress indicator is consistent.
+* [ ] Package progress is shown separately.
+* [ ] Normal inputs do not look disabled.
+* [ ] Address selection is clearly interactive.
+* [ ] Map selection is understandable.
+* [ ] Standard package flow is clear.
+* [ ] Combined package flow is clear.
+* [ ] Package items are easy to add/edit/remove.
+* [ ] Every package has its own destination.
+* [ ] Package completion provides a useful summary.
+* [ ] Add-package action is secondary to Continue.
+* [ ] Delivery type cards show useful decision-making information.
+* [ ] Selected delivery type is visually obvious.
+* [ ] Scheduled delivery controls are clear.
+* [ ] Review is summary-oriented.
+* [ ] Review sections can be edited.
+* [ ] Final price is visible when available.
+* [ ] Submission has clear loading state.
+* [ ] API errors preserve the draft.
+* [ ] Keyboard does not cover inputs or CTA.
+* [ ] Safe areas are respected.
+* [ ] Touch targets are mobile-friendly.
+* [ ] Long addresses do not break the layout.
+* [ ] Multiple packages do not break navigation.
+* [ ] Accessibility labels exist for icon-only controls.
+* [ ] Existing design tokens are reused.
+* [ ] Existing components are reused where appropriate.
+* [ ] No unnecessary new UI libraries are introduced.
+* [ ] No business logic is changed as part of the redesign.
+* [ ] No duplicate design system is introduced.
+* [ ] UI is visually consistent across the entire flow.
+
+---
+
+# 87. Design Priority
+
+When making a design decision, use the following priority:
+
+```text
+1. Usability
+2. Information hierarchy
+3. Consistency
+4. Accessibility
+5. Performance
+6. Visual polish
+7. Decoration
+```
+
+Never sacrifice usability for visual appearance.
+
+The final result should feel like a polished production delivery application, not a collection of forms.
+
+```
+```

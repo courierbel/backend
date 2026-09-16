@@ -1,10 +1,8 @@
-import {
-  Controller,
-  Get,
-  HttpException,
-  InternalServerErrorException,
-} from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Role } from '../generated/prisma/client';
+import { ListUsersQueryDto } from './dto/list-users-query.dto';
 import type { PublicUser } from './users.service';
 import { UsersService } from './users.service';
 
@@ -17,10 +15,15 @@ export class UsersController {
     return user;
   }
 
-  private rethrowAsHttp(error: unknown): never {
-    if (error instanceof HttpException) {
-      throw error;
-    }
-    throw new InternalServerErrorException('Произошла непредвиденная ошибка');
+  @Roles(Role.ADMIN)
+  @Get('couriers')
+  listCouriers(@Query() query: ListUsersQueryDto) {
+    return this.usersService.listCouriers(query);
+  }
+
+  @Roles(Role.ADMIN)
+  @Get('customers')
+  listCustomers(@Query() query: ListUsersQueryDto) {
+    return this.usersService.listCustomers(query);
   }
 }

@@ -4,6 +4,8 @@ import {
   CourierPresence,
   CourierShiftStatus,
   Customer,
+  CustomerLegalData,
+  CustomerSenderData,
   Prisma,
   Role,
 } from '../generated/prisma/client';
@@ -24,13 +26,29 @@ export type PublicCourier = Omit<Courier, 'userId'> & {
   courierPresence: Omit<CourierPresence, 'courierId'> | null;
 };
 
-export type PublicCustomer = Omit<Customer, 'userId'>;
+export type PublicCustomer = Omit<Customer, 'userId'> & {
+  senderData: Omit<CustomerSenderData, 'customerId'> | null;
+  legalData: Omit<CustomerLegalData, 'customerId'> | null;
+}
 
 type CreateUserInput = {
   phone: string;
   passwordHash: string;
   title: string;
   role: Role;
+};
+
+export type PaginatedUsers = {
+  items: PublicUser[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+};
+
+type ListUsersParams = {
+  page: number;
+  limit: number;
 };
 
 const courierPresenceSelect = {
@@ -59,6 +77,8 @@ const publicUserSelect = {
     select: {
       id: true,
       title: true,
+      senderData: true,
+      legalData: true,
     },
   },
 } as const satisfies Prisma.UserSelect;
@@ -108,6 +128,14 @@ export class UsersService {
     return this.toPublicUser(user);
   }
 
+  async listCouriers(params: ListUsersParams): Promise<PaginatedUsers> {
+    return this.listUsersByRole(Role.COURIER, params);
+  }
+
+  async listCustomers(params: ListUsersParams): Promise<PaginatedUsers> {
+    return this.listUsersByRole(Role.CUSTOMER, params);
+  }
+
   toPublicUser(user: PublicUser & { password?: string }): PublicUser {
     return {
       id: user.id,
@@ -151,5 +179,32 @@ export class UsersService {
     }
 
     return base;
+  }
+
+  private async listUsersByRole(
+    role: Role,
+    { page, limit }: ListUsersParams,
+  ): Promise<PaginatedUsers> {
+    const skip = (page - 1) * limit;
+    const where = { role } satisfies Prisma.UserWhereInput;
+
+    const [users, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        select: publicUserSelect,
+        skip,
+        take: limit,
+        orderBy: { id: 'asc' },
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+
+    return {
+      items: users.map((user) => this.toPublicUser(user)),
+      total,
+      page,
+      limit,
+      totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+    };
   }
 }

@@ -11,3 +11,9 @@ export class RouteAlreadyExistsError extends DomainError {
     super(`Route already exists for customer: ${customerId}`);
   }
 }
+
+export class RouteZonesNotInitializedError extends DomainError {
+  constructor() {
+    super('Route zones A and Outside are not initialized');
+  }
+}
