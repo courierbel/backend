@@ -86,8 +86,20 @@ export const BASE_TARIFF_SCHEMA = {
   coefficientsByKilometer: 1,
 } as const satisfies BaseTariffSchema;
 
-/** Базовая стоимость доставки в копейках (1 BYN = 100). */
-export const BASE_DELIVERY_PRICE_KOPECKS = 2000;
+/** Цена временного окна DELIVERY-waypoint в копейках. */
+export const DELIVERY_WINDOW_PRICE_KOPECKS = {
+  /** ≥ 3 часа */
+  from3Hours: 1500,
+  /** 2:00 – 2:59 */
+  from2Hours: 2000,
+  /** 1:00 – 1:59 */
+  from1Hour: 2500,
+  /** ≤ 59 минут / точное время */
+  upTo59Minutes: 3000,
+} as const;
 
-/** Цена 1 км в зоне Outside в копейках. */
-export const OUTSIDE_ZONE_PRICE_PER_KM_KOPECKS = 200;
+/** Доплата за выезд из зоны A в Outside (на DELIVERY-waypoint), копейки. */
+export const OUTSIDE_ZONE_EXIT_FEE_KOPECKS = 500;
+
+/** Цена 1 км в Outside при выезде из A, копейки. */
+export const OUTSIDE_ZONE_PER_KM_KOPECKS = 100;

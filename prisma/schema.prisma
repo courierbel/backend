@@ -132,8 +132,9 @@ model Route {
   courierId         Int?
   courier           Courier? @relation(fields: [courierId], references: [id], onDelete: SetNull)
 
-  waypoints    Waypoint[]
-  routeToZones RouteToZone[]
+  published Boolean  @default(false)
+
+  waypoints Waypoint[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -146,21 +147,21 @@ model RouteZone {
   name    String?
   geojson Json?
 
-  routeToZones RouteToZone[]
+  waypointToZones WaypointToZone[]
 
   @@map("route_zones")
 }
 
-model RouteToZone {
-  id       Int       @id @default(autoincrement())
-  routeId  Int
-  route    Route     @relation(fields: [routeId], references: [id], onDelete: Cascade)
-  zoneId   Int
-  zone     RouteZone @relation(fields: [zoneId], references: [id], onDelete: Cascade)
-  distance Int
-  path     Json?
+model WaypointToZone {
+  id         Int       @id @default(autoincrement())
+  waypointId Int
+  waypoint   Waypoint  @relation(fields: [waypointId], references: [id], onDelete: Cascade)
+  zoneId     Int
+  zone       RouteZone @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  distance   Int
+  path       Json?
 
-  @@map("route_to_zones")
+  @@map("waypoint_to_zones")
 }
 
 enum WaypointType {
@@ -175,7 +176,7 @@ model Waypoint {
   address           String
   latitude          Float
   longitude         Float
-  entrance          String
+  entrance          String?
   floor             String?
   apartment         String?
   waypointType      WaypointType?
@@ -187,7 +188,8 @@ model Waypoint {
   routeId Int
   route   Route @relation(fields: [routeId], references: [id], onDelete: Cascade)
 
-  deliveries DeliveryOnWaypoint[]
+  deliveries      DeliveryOnWaypoint[]
+  waypointToZones WaypointToZone[]
 
   @@map("waypoints")
 }

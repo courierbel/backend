@@ -1,0 +1,622 @@
+# Draft routes — интеграция на фронтенде
+
+Пошаговое создание доставки через черновик (`published: false` → publish).  
+Все эндпоинты требуют роль **CUSTOMER** и JWT:
+
+```http
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+Базовый путь: `/routes`.
+
+Лишние поля в body отклоняются (Zod `.strict()`). Даты — ISO-8601 строки, сервер парсит через `z.coerce.date()`.
+
+---
+
+## Обзор флоу
+
+```
+1. POST   /routes/draft                                         → { id: routeId }
+2. GET    /routes/draft/:routeId                                → RouteResponse (черновик)
+3. POST   /routes/draft/:routeId/pickup                         → DraftMutationResult
+   (можно несколько PICKUP)
+4. POST   /routes/draft/:routeId/delivery                       → DraftMutationResult
+   (повторять для каждой точки доставки)
+5. PATCH  /routes/draft/:routeId/waypoints/:id                  → правки полей вейпоинта
+6. PATCH  /routes/draft/:routeId/waypoints/:id/items            → замена delivery.items
+7. DELETE /routes/draft/:routeId/waypoints/:id                  → удаление PICKUP или DELIVERY
+8. POST   /routes/draft/:routeId/undo-delivery                  → откат последнего DELIVERY
+9. POST   /routes/draft/:routeId/publish                        → полный RouteResponse
+10. POST  /routes/draft/:routeId/unpublish                      → вернуть в черновик (`published: false`)
+```
+
+Правила:
+
+- Можно несколько **PICKUP** и несколько **DELIVERY**.
+- DELIVERY можно добавлять только если есть хотя бы один PICKUP.
+- Каждая посылка при создании DELIVERY линкуется к DELIVERY-вейпоинту и ко **всем** существующим PICKUP.
+- Новый PICKUP после доставок линкуется ко всем уже созданным посылкам и пересчитывает ноги.
+- Дистанция и цена считаются **сразу** при добавлении/изменении координат/окна, а не на publish.
+- Ключ ноги: `` `${pickupWaypointId}-${deliveryWaypointId}` `` — по одной на каждую пару.
+- Publish выставляет `published: true`; для каждой пары PICKUP×DELIVERY должна быть нога в `paymentComponents.legs`.
+- Списки `GET /routes` / `GET /routes/all` — только **опубликованные**. Черновик читать через `GET /routes/draft/:routeId`.
+
+---
+
+## TypeScript-типы (скопировать на фронт)
+
+```ts
+/** Товар в посылке. Цены — в копейках (1 BYN = 100). */
+export type DraftDeliveryItem = {
+  title: string;
+  price: number; // int ≥ 0, копейки
+  quantity?: number; // int ≥ 1, по умолчанию 1
+  isPrepared?: boolean;
+  isReturned?: boolean;
+};
+
+/** Общие поля вейпоинта. */
+export type DraftWaypointFields = {
+  address: string;
+  phone: string; // длина 9–12
+  latitude: number;
+  longitude: number;
+  entrance: string;
+  floor?: string;
+  apartment?: string;
+  comment?: string;
+  /** ISO-8601, напр. "2026-09-18T14:00:00.000Z" */
+  arrivalStart?: string;
+  arrivalEnd?: string;
+};
+
+export type CreateDraftPickupBody = DraftWaypointFields;
+
+export type CreateDraftDeliveryBody = DraftWaypointFields & {
+  delivery: {
+    items: DraftDeliveryItem[]; // min 1
+  };
+};
+
+/** PATCH: хотя бы одно поле обязательно. */
+export type UpdateDraftWaypointBody = Partial<DraftWaypointFields>;
+
+/** Ключ ноги: `${pickupWaypointId}-${deliveryWaypointId}` */
+export type RoutePaymentLegKey = `${number}-${number}`;
+
+export type RoutePaymentLegComponent = {
+  pickupWaypointId: number;
+  deliveryWaypointId: number;
+  /** Цена окна доставки, копейки */
+  windowPrice: number;
+  /** Длина окна в минутах; null если окно не задано */
+  windowMinutes: number | null;
+  /** +5 BYN за выезд в Outside, копейки */
+  outsideExitFee: number;
+  outsideKm: number;
+  /** 1 BYN × outsideKm, копейки */
+  outsideKmPrice: number;
+  outsideMeters: number;
+  /** Оценка времени ноги, секунды */
+  duration: number;
+  totalPrice: number;
+};
+
+export type RoutePaymentComponents = {
+  totalPrice: number;
+  legs: Record<string, RoutePaymentLegComponent>;
+};
+
+export type DraftIdResponse = {
+  id: number;
+};
+
+export type DraftMutationResponse = {
+  id: number;
+  paymentAmount: number;
+  estimatedTime: number; // секунды, сумма duration по legs
+  paymentComponents: RoutePaymentComponents;
+};
+
+export type WaypointType = 'PICKUP' | 'DELIVERY' | 'RETURN';
+
+/** Упрощённая форма ответа publish / GET (поля маршрута + вложенности). */
+export type RouteResponse = {
+  id: number;
+  paymentAmount: number;
+  paymentComponents: RoutePaymentComponents | null;
+  estimatedTime: number;
+  published: boolean;
+  customerId: number;
+  courierId: number | null;
+  createdAt: string;
+  updatedAt: string;
+  waypoints: Array<{
+    id: number;
+    phone: string | null;
+    address: string;
+    latitude: number;
+    longitude: number;
+    entrance: string;
+    floor: string | null;
+    apartment: string | null;
+    waypointType: WaypointType | null;
+    arrivalStart: string | null;
+    arrivalEnd: string | null;
+    actualArrivalTime: string | null;
+    comment: string | null;
+    routeId: number;
+    deliveries: Array<{
+      id: number;
+      deliveryId: number;
+      waypointId: number;
+      delivery: {
+        id: number;
+        items: Array<{
+          id: number;
+          title: string;
+          price: number;
+          quantity: number;
+          isPrepared: boolean | null;
+          isReturned: boolean | null;
+          deliveryId: number;
+        }>;
+      };
+    }>;
+    waypointToZones: Array<{
+      id: number;
+      waypointId: number;
+      zoneId: number;
+      distance: number;
+      path: unknown;
+      zone: { id: number; name: string | null };
+    }>;
+  }>;
+  customer: unknown;
+  courier: unknown | null;
+};
+```
+
+Хелпер ключа ноги:
+
+```ts
+export function paymentLegKey(
+  pickupWaypointId: number,
+  deliveryWaypointId: number,
+): string {
+  return `${pickupWaypointId}-${deliveryWaypointId}`;
+}
+```
+
+---
+
+## Шаг 1 — Создать пустой черновик
+
+```http
+POST /routes/draft
+```
+
+Body: нет.
+
+**200**
+
+```json
+{ "id": 42 }
+```
+
+Сохраните `routeId` в стейте визарда.  
+На этом этапе `paymentComponents = { totalPrice: 0, legs: {} }`.
+
+| HTTP | Когда |
+| --- | --- |
+| 403 | Нет профиля клиента у пользователя |
+
+---
+
+## Получить черновик
+
+```http
+GET /routes/draft/:routeId
+```
+
+Возвращает полный `RouteResponse` для **неопубликованного** маршрута владельца (waypoints, deliveries, items, zones, paymentComponents).
+
+| HTTP | Когда |
+| --- | --- |
+| 404 | Нет черновика / чужой / уже опубликован (после publish — `GET /routes/:id`) |
+| 403 | Нет профиля клиента |
+
+---
+
+## Шаг 2 — Добавить PICKUP
+
+```http
+POST /routes/draft/:routeId/pickup
+```
+
+Можно вызывать **несколько раз** — несколько точек забора.
+
+**Body** (`CreateDraftPickupBody`)
+
+```json
+{
+  "address": "ул. Независимости 1, Минск",
+  "phone": "+375291112233",
+  "latitude": 53.9045,
+  "longitude": 27.5615,
+  "entrance": "1",
+  "floor": "3",
+  "apartment": "12",
+  "comment": "Код домофона 1234",
+  "arrivalStart": "2026-09-18T10:00:00.000Z",
+  "arrivalEnd": "2026-09-18T12:00:00.000Z"
+}
+```
+
+Обязательные: `address`, `latitude`, `longitude`.  
+Опциональные: `phone`, `entrance`, `floor`, `apartment`, `comment`, `arrivalStart`, `arrivalEnd`.
+
+**200** — `DraftMutationResult` (`id` = новый pickup).
+
+Если DELIVERY уже есть: новый PICKUP линкуется ко всем посылкам, считаются ноги и обновляется `paymentComponents`.
+
+| HTTP | Сообщение / когда |
+| --- | --- |
+| 404 | Черновик не найден / чужой |
+| 409 | Маршрут уже опубликован |
+| 403 | Нет профиля клиента |
+| 400 | Ошибка валидации Zod |
+
+---
+
+## Шаг 3 — Добавить DELIVERY (+ посылка)
+
+Можно вызывать несколько раз — по одной точке доставки.
+
+```http
+POST /routes/draft/:routeId/delivery
+```
+
+**Body** (`CreateDraftDeliveryBody`)
+
+```json
+{
+  "address": "пр. Победителей 50, Минск",
+  "phone": "291112233",
+  "latitude": 53.91,
+  "longitude": 27.55,
+  "entrance": "2",
+  "floor": "5",
+  "apartment": "40",
+  "comment": "Оставить у охраны",
+  "arrivalStart": "2026-09-18T14:00:00.000Z",
+  "arrivalEnd": "2026-09-18T16:00:00.000Z",
+  "delivery": {
+    "items": [
+      {
+        "title": "Букет роз",
+        "price": 8900,
+        "quantity": 1
+      }
+    ]
+  }
+}
+```
+
+`delivery.items` — минимум 1 элемент.  
+`price` / суммы оплаты — **копейки**.
+
+После успеха сервер:
+
+1. Создаёт `Delivery` + items.
+2. Создаёт waypoint `DELIVERY`.
+3. Линкует посылку к DELIVERY и ко **всем** PICKUP.
+4. Считает OSRM-ноги каждый PICKUP → этот DELIVERY, зоны, цену.
+5. Пишет ноги в `paymentComponents.legs["{pickupId}-{deliveryId}"]`.
+
+**200** (`DraftMutationResponse`)
+
+```json
+{
+  "id": 101,
+  "paymentAmount": 2500,
+  "estimatedTime": 1320,
+  "paymentComponents": {
+    "totalPrice": 2500,
+    "legs": {
+      "100-101": {
+        "pickupWaypointId": 100,
+        "deliveryWaypointId": 101,
+        "windowPrice": 2000,
+        "windowMinutes": 120,
+        "outsideExitFee": 500,
+        "outsideKm": 0,
+        "outsideKmPrice": 0,
+        "outsideMeters": 0,
+        "duration": 1320,
+        "totalPrice": 2500
+      }
+    }
+  }
+}
+```
+
+На UI после каждого DELIVERY обновляйте отображаемую сумму из `paymentAmount` / `paymentComponents.totalPrice`.
+
+| HTTP | Когда |
+| --- | --- |
+| 400 | Нет PICKUP / валидация |
+| 404 | Черновик не найден |
+| 409 | Уже опубликован |
+| 404 | Зоны A/Outside не инициализированы (сервер) |
+
+---
+
+## Правка состава посылки (items)
+
+```http
+PATCH /routes/draft/:routeId/waypoints/:waypointId/items
+```
+
+Только для waypoint с типом **DELIVERY**. Полная **замена** списка items (не merge).
+
+**Body**
+
+```json
+{
+  "items": [
+    { "title": "Букет роз", "price": 8900, "quantity": 2 },
+    { "title": "Открытка", "price": 500, "quantity": 1 }
+  ]
+}
+```
+
+**200** — `DraftMutationResult` (цена маршрута не меняется — items на тариф не влияют).
+
+| HTTP | Когда |
+| --- | --- |
+| 400 | Не DELIVERY / валидация |
+| 404 | Черновик или вейпоинт не найден |
+| 409 | Уже опубликован |
+
+---
+
+## Удаление вейпоинта
+
+```http
+DELETE /routes/draft/:routeId/waypoints/:waypointId
+```
+
+### DELIVERY
+
+- Удаляет waypoint, связанный `Delivery` (+ items), линки на PICKUP.
+- Удаляет все ноги `*-{deliveryId}` из `paymentComponents`.
+- Зоны waypoint удаляются каскадом.
+
+### PICKUP
+
+- Удаляет waypoint и линки.
+- Удаляет все ноги `{pickupId}-*` .
+- Пересобирает зоны оставшихся пар PICKUP→DELIVERY.
+- **Нельзя** удалить последний PICKUP, если на черновике ещё есть DELIVERY → **400**.
+
+**200** — `DraftMutationResult` (`id` = удалённый waypointId).
+
+---
+
+## Undo последнего DELIVERY
+
+```http
+POST /routes/draft/:routeId/undo-delivery
+```
+
+Body: нет.
+
+Удаляет **последний** по `id` DELIVERY-вейпоинт (то же, что `DELETE` для него).  
+Удобно для кнопки «Назад» сразу после `POST .../delivery`.
+
+| HTTP | Когда |
+| --- | --- |
+| 400 | Нет ни одного DELIVERY |
+| 404 | Черновик не найден |
+| 409 | Уже опубликован |
+
+---
+
+## Шаг 4 — Правка полей вейпоинта
+
+```http
+PATCH /routes/draft/:routeId/waypoints/:waypointId
+```
+
+**Body** — `Partial<DraftWaypointFields>`, минимум одно поле:
+
+```json
+{
+  "latitude": 53.912,
+  "longitude": 27.548
+}
+```
+
+или только окно:
+
+```json
+{
+  "arrivalStart": "2026-09-18T15:00:00.000Z",
+  "arrivalEnd": "2026-09-18T16:00:00.000Z"
+}
+```
+
+### Когда сервер что пересчитывает
+
+| Тип | Изменили | Действие сервера |
+| --- | --- | --- |
+| **DELIVERY** | `latitude` / `longitude` | Дистанция + цена + зоны для **всех** ног `*-deliveryId` |
+| **DELIVERY** | `arrivalStart` / `arrivalEnd` | Только цена всех ног на этот DELIVERY |
+| **DELIVERY** | адрес, phone, entrance, … | Только запись в БД |
+| **PICKUP** | `latitude` / `longitude` | Все ноги этого PICKUP → каждый DELIVERY + пересборка зон |
+| **PICKUP** | окно | Пересчёт цен ног этого PICKUP |
+| **PICKUP** | прочие поля | Без пересчёта |
+
+Если в одном PATCH и координаты, и окно — приоритет у координат (полный пересчёт).
+
+**200** — тот же `DraftMutationResponse` (`id` = `waypointId`).
+
+| HTTP | Когда |
+| --- | --- |
+| 400 | Пустой body |
+| 404 | Черновик или вейпоинт не найден |
+| 409 | Уже опубликован |
+
+---
+
+## Шаг 5 — Публикация
+
+```http
+POST /routes/draft/:routeId/publish
+```
+
+Body: нет.
+
+Условия успеха:
+
+- есть ≥ 1 PICKUP;
+- есть ≥ 1 DELIVERY;
+- для **каждой** пары PICKUP×DELIVERY есть запись в `paymentComponents.legs["{pickupId}-{deliveryId}"]`.
+
+**200** — полный `RouteResponse` с `published: true`, waypoints, deliveries, `waypointToZones`, customer, courier.
+
+После publish маршрут появляется в `GET /routes`.  
+Повторный publish / правки draft-эндпоинтами → **409**.
+
+| HTTP | Когда |
+| --- | --- |
+| 400 | Нет PICKUP/DELIVERY или нет рассчитанных ног |
+| 404 | Черновик не найден |
+| 409 | Уже опубликован |
+
+---
+
+## Unpublish — вернуть в черновик
+
+```http
+POST /routes/draft/:routeId/unpublish
+```
+
+Body: нет.
+
+Ставит `published: false`. Маршрут пропадает из `GET /routes`, снова доступен через draft-эндпоинты и `GET /routes/draft/:routeId`.
+
+**200** — `RouteResponse` с `published: false`.
+
+| HTTP | Когда |
+| --- | --- |
+| 404 | Маршрут не найден / чужой |
+| 409 | Ещё не опубликован |
+
+---
+
+## Ценообразование (для UI)
+
+Все суммы в **копейках**.
+
+### Окно DELIVERY (`arrivalEnd - arrivalStart`)
+
+| Окно | Цена |
+| --- | --- |
+| ≥ 3 часа | 15 BYN (1500) |
+| 2:00 – 2:59 | 20 BYN (2000) |
+| 1:00 – 1:59 | 25 BYN (2500) |
+| ≤ 59 мин или окно не задано | 30 BYN (3000) |
+
+### Outside (нога PICKUP → DELIVERY выходит из зоны A)
+
+- +5 BYN (`outsideExitFee`) за факт выезда;
+- +1 BYN за каждый `ceil(outsideMeters / 1000)` км.
+
+`totalPrice` ноги = `windowPrice + outsideExitFee + outsideKmPrice`.  
+`paymentComponents.totalPrice` = сумма по всем `legs`.
+
+---
+
+## Рекомендуемый стейт на фронте
+
+```ts
+type DraftWizardState = {
+  routeId: number | null;
+  pickupWaypointIds: number[];
+  deliveryWaypointIds: number[];
+  paymentAmount: number;
+  estimatedTime: number;
+  paymentComponents: RoutePaymentComponents;
+};
+```
+
+Пример последовательности:
+
+```ts
+const { id: routeId } = await api.post('/routes/draft');
+
+const draft = await api.get(`/routes/draft/${routeId}`);
+
+const pickup = await api.post(`/routes/draft/${routeId}/pickup`, pickupBody);
+
+const delivery = await api.post(
+  `/routes/draft/${routeId}/delivery`,
+  deliveryBody,
+);
+
+await api.patch(
+  `/routes/draft/${routeId}/waypoints/${delivery.id}/items`,
+  { items: [...] },
+);
+
+await api.post(`/routes/draft/${routeId}/undo-delivery`); // откат последнего DELIVERY
+
+await api.delete(`/routes/draft/${routeId}/waypoints/${delivery.id}`);
+
+const publishedRoute = await api.post(`/routes/draft/${routeId}/publish`);
+```
+
+Показывать цену ноги:
+
+```ts
+const key = paymentLegKey(pickupWaypointId, deliveryWaypointId);
+const leg = paymentComponents.legs[key];
+```
+
+---
+
+## Ошибки валидации (400 Zod)
+
+При невалидном body Nest/nestjs-zod вернёт стандартный validation error (не доменный). Типичные причины:
+
+- `phone` короче 9 или длиннее 12 символов;
+- пустые `address` / `entrance` / `title`;
+- `delivery.items` пустой массив;
+- PATCH с `{}`;
+- лишние ключи в JSON (`.strict()`).
+
+---
+
+## UX: «Назад» / «Удалить посылку»
+
+После появления серверных операций удаления и правки items визард может работать server-first.
+
+| Действие UI | API |
+| --- | --- |
+| **Удалить точку / посылку** | `DELETE /routes/draft/:routeId/waypoints/:waypointId` |
+| **Назад сразу после добавления DELIVERY** | `POST /routes/draft/:routeId/undo-delivery` |
+| **Править items** | `PATCH .../waypoints/:id/items` |
+| **Править адрес / координаты / окно** | `PATCH .../waypoints/:id` |
+| **Восстановить экран после reload** | `GET /routes/draft/:routeId` |
+
+Local-first по-прежнему полезен, чтобы не плодить черновые POST до Confirm, но больше не обязателен для «Удалить» / «пересобрать состав».
+
+Ограничения:
+
+- Нельзя удалить последний PICKUP, пока есть DELIVERY.
+- `undo-delivery` снимает только последний DELIVERY по id, не произвольный (для произвольного — `DELETE`).
+
+Создание маршрута только через draft-флоу (`POST /routes/draft` → … → `publish`).
