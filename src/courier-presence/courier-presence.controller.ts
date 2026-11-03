@@ -95,12 +95,32 @@ export class CourierPresenceController {
   }
 
   @Roles(Role.COURIER)
+  @Get('me/shifts')
+  async getOwnShifts(@CurrentUser() user: PublicUser) {
+    try {
+      return await this.courierPresenceService.getOwnShifts(user.courier?.id);
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
+  }
+
+  @Roles(Role.COURIER)
   @Post('me/heartbeat')
   @HttpCode(HttpStatus.OK)
   async heartbeat(@CurrentUser() user: PublicUser) {
     try {
       await this.courierPresenceService.heartbeat(user.courier?.id);
       return { message: 'Heartbeat sent' };
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
+  }
+
+  @Roles(Role.ADMIN)
+  @Get(':courierId/shifts')
+  async getShiftsByAdmin(@Param('courierId', ParseIntPipe) courierId: number) {
+    try {
+      return await this.courierPresenceService.getShifts(courierId);
     } catch (error) {
       this.rethrowAsHttp(error);
     }

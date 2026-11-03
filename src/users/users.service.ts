@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   Courier,
   CourierPresence,
+  CourierShift,
   CourierShiftStatus,
   Customer,
   CustomerLegalData,
@@ -22,8 +23,14 @@ export type PublicUser = {
   customer?: PublicCustomer | null;
 };
 
+export type PublicCourierShift = Omit<CourierShift, 'courierId'>;
+
 export type PublicCourier = Omit<Courier, 'userId'> & {
   courierPresence: Omit<CourierPresence, 'courierId'> | null;
+  /** Последняя смена по `startAt` (может быть открытой: `endAt === null`). */
+  lastShift: PublicCourierShift | null;
+  /** Id назначенных published-маршрутов, где ещё не все waypoints посещены. */
+  inProgressRouteIds: number[];
 };
 
 export type PublicCustomer = Omit<Customer, 'userId'> & {
@@ -58,6 +65,12 @@ const courierPresenceSelect = {
   lastSeenAt: true,
 } as const satisfies Prisma.CourierPresenceSelect;
 
+const courierShiftSelect = {
+  id: true,
+  startAt: true,
+  endAt: true,
+} as const satisfies Prisma.CourierShiftSelect;
+
 const publicUserSelect = {
   id: true,
   phone: true,
@@ -70,6 +83,21 @@ const publicUserSelect = {
       title: true,
       courierPresence: {
         select: courierPresenceSelect,
+      },
+      courierShifts: {
+        orderBy: { startAt: 'desc' },
+        take: 1,
+        select: courierShiftSelect,
+      },
+      routes: {
+        where: {
+          published: true,
+          waypoints: {
+            some: { actualArrivalTime: null },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
       },
     },
   },
@@ -89,10 +117,11 @@ export class UsersService {
 
   async create(data: CreateUserInput): Promise<PublicUser> {
     try {
-      return await this.prisma.user.create({
+      const user = await this.prisma.user.create({
         data: this.buildCreateData(data),
         select: publicUserSelect,
       });
+      return this.toPublicUser(user);
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -136,15 +165,45 @@ export class UsersService {
     return this.listUsersByRole(Role.CUSTOMER, params);
   }
 
-  toPublicUser(user: PublicUser & { password?: string }): PublicUser {
+  async getCourierByUserId(userId: number): Promise<PublicUser> {
+    return this.getByUserIdAndRole(userId, Role.COURIER);
+  }
+
+  async getCustomerByUserId(userId: number): Promise<PublicUser> {
+    return this.getByUserIdAndRole(userId, Role.CUSTOMER);
+  }
+
+  toPublicUser(
+    user: Omit<PublicUser, 'courier'> & {
+      password?: string;
+      courier?: Omit<PublicCourier, 'lastShift' | 'inProgressRouteIds'> & {
+        courierShifts: PublicCourierShift[];
+        routes: Array<{ id: number }>;
+      } | null;
+    },
+  ): PublicUser {
     return {
       id: user.id,
       phone: user.phone,
       role: user.role,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
-      ...(user.courier ? { courier: user.courier } : {}),
+      ...(user.courier ? { courier: this.toPublicCourier(user.courier) } : {}),
       ...(user.customer ? { customer: user.customer } : {}),
+    };
+  }
+
+  private toPublicCourier(
+    courier: Omit<PublicCourier, 'lastShift' | 'inProgressRouteIds'> & {
+      courierShifts: PublicCourierShift[];
+      routes: Array<{ id: number }>;
+    },
+  ): PublicCourier {
+    const { courierShifts, routes, ...rest } = courier;
+    return {
+      ...rest,
+      lastShift: courierShifts[0] ?? null,
+      inProgressRouteIds: routes.map((route) => route.id),
     };
   }
 
@@ -179,6 +238,22 @@ export class UsersService {
     }
 
     return base;
+  }
+
+  private async getByUserIdAndRole(
+    userId: number,
+    role: Role,
+  ): Promise<PublicUser> {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, role },
+      select: publicUserSelect,
+    });
+
+    if (!user) {
+      throw new UserNotFoundError(userId);
+    }
+
+    return this.toPublicUser(user);
   }
 
   private async listUsersByRole(

@@ -40,7 +40,7 @@ Content-Type: application/json
 - Дистанция и цена считаются **сразу** при добавлении/изменении координат/окна, а не на publish.
 - Ключ ноги: `` `${pickupWaypointId}-${deliveryWaypointId}` `` — по одной на каждую пару.
 - Publish выставляет `published: true`; для каждой пары PICKUP×DELIVERY должна быть нога в `paymentComponents.legs`.
-- Списки `GET /routes` / `GET /routes/all` — только **опубликованные**. Черновик читать через `GET /routes/draft/:routeId`.
+- Списки `GET /routes/incomplete` / `complete` / `GET /routes/all` — только **опубликованные**. Черновик читать через `GET /routes/draft/:routeId`.
 
 ---
 
@@ -117,6 +117,8 @@ export type DraftMutationResponse = {
   paymentAmount: number;
   estimatedTime: number; // секунды, сумма duration по legs
   paymentComponents: RoutePaymentComponents;
+  /** Только после POST .../delivery — токен публичной ссылки получателя */
+  publicAccessToken?: string;
 };
 
 export type WaypointType = 'PICKUP' | 'DELIVERY' | 'RETURN';
@@ -310,18 +312,19 @@ POST /routes/draft/:routeId/delivery
 После успеха сервер:
 
 1. Создаёт `Delivery` + items.
-2. Создаёт waypoint `DELIVERY`.
+2. Создаёт waypoint `DELIVERY` с уникальным `publicAccessToken`.
 3. Линкует посылку к DELIVERY и ко **всем** PICKUP.
 4. Считает OSRM-ноги каждый PICKUP → этот DELIVERY, зоны, цену.
 5. Пишет ноги в `paymentComponents.legs["{pickupId}-{deliveryId}"]`.
 
-**200** (`DraftMutationResponse`)
+**200** (`DraftMutationResponse` + `publicAccessToken`)
 
 ```json
 {
   "id": 101,
   "paymentAmount": 2500,
   "estimatedTime": 1320,
+  "publicAccessToken": "AbCdEf...base64url...",
   "paymentComponents": {
     "totalPrice": 2500,
     "legs": {
@@ -341,6 +344,9 @@ POST /routes/draft/:routeId/delivery
   }
 }
 ```
+
+`publicAccessToken` сохраните на UI — из него строится публичная ссылка получателя  
+`GET /routes/public/:token` (см. [`public-delivery-track.md`](./public-delivery-track.md)).
 
 На UI после каждого DELIVERY обновляйте отображаемую сумму из `paymentAmount` / `paymentComponents.totalPrice`.
 
@@ -487,7 +493,7 @@ Body: нет.
 
 **200** — полный `RouteResponse` с `published: true`, waypoints, deliveries, `waypointToZones`, customer, courier.
 
-После publish маршрут появляется в `GET /routes`.  
+После publish маршрут появляется в `GET /routes/incomplete` (пока не все waypoints закрыты).  
 Повторный publish / правки draft-эндпоинтами → **409**.
 
 | HTTP | Когда |
@@ -506,7 +512,7 @@ POST /routes/draft/:routeId/unpublish
 
 Body: нет.
 
-Ставит `published: false`. Маршрут пропадает из `GET /routes`, снова доступен через draft-эндпоинты и `GET /routes/draft/:routeId`.
+Ставит `published: false`. Маршрут пропадает из клиентских published-списков, снова доступен через draft-эндпоинты и `GET /routes/draft/:routeId`.
 
 **200** — `RouteResponse` с `published: false`.
 
@@ -620,3 +626,5 @@ Local-first по-прежнему полезен, чтобы не плодить
 - `undo-delivery` снимает только последний DELIVERY по id, не произвольный (для произвольного — `DELETE`).
 
 Создание маршрута только через draft-флоу (`POST /routes/draft` → … → `publish`).
+
+После публикации — админ: [`published-routes.md`](./published-routes.md); клиент: [`published-routes-customer.md`](./published-routes-customer.md); курьер (claim, прибытие): [`published-routes-courier.md`](./published-routes-courier.md).

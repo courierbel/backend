@@ -77,3 +77,57 @@ export class DraftDeliveryWaypointRequiredError extends DomainError {
     );
   }
 }
+
+export class RouteNotFoundError extends DomainError {
+  constructor(routeId: number) {
+    super(`Route not found: ${routeId}`);
+  }
+}
+
+export class RouteMustBePublishedError extends DomainError {
+  constructor(routeId: number) {
+    super(`Route must be published: ${routeId}`);
+  }
+}
+
+export class RouteAlreadyAssignedError extends DomainError {
+  constructor(routeId: number, courierId: number) {
+    super(`Route ${routeId} is already assigned to courier ${courierId}`);
+  }
+}
+
+export class RouteCourierNotFoundError extends DomainError {
+  constructor(courierId: number) {
+    super(`Courier not found: ${courierId}`);
+  }
+}
+
+export class RouteCustomerNotFoundError extends DomainError {
+  constructor(customerId: number) {
+    super(`Customer not found: ${customerId}`);
+  }
+}
+
+export class CourierProfileRequiredError extends DomainError {
+  constructor() {
+    super('Courier profile is required');
+  }
+}
+
+export class RouteWaypointNotFoundError extends DomainError {
+  constructor(routeId: number, waypointId: number) {
+    super(`Waypoint ${waypointId} not found on route: ${routeId}`);
+  }
+}
+
+export class RouteNotAssignedToCourierError extends DomainError {
+  constructor(routeId: number) {
+    super(`Route ${routeId} is not assigned to the current courier`);
+  }
+}
+
+export class PublicWaypointLinkNotFoundError extends DomainError {
+  constructor() {
+    super('Public waypoint link not found or route is not published');
+  }
+}

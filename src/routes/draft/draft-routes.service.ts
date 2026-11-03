@@ -10,6 +10,7 @@ import {
 import type { PublicUser } from '../../users/users.service';
 import { RouteDistanceService } from '../distance/route-distance.service';
 import type { PathZoneSegment } from '../distance/route-zone-geometry';
+import { generatePublicAccessToken } from '../public-access-token';
 import { routeInclude, type RouteResponse } from '../routes.constants';
 import {
   CustomerProfileRequiredError,
@@ -61,6 +62,8 @@ type DraftMutationResult = {
   paymentAmount: number;
   estimatedTime: number;
   paymentComponents: RoutePaymentComponents;
+  /** Публичный токен ссылки (только при создании DELIVERY). */
+  publicAccessToken?: string;
 };
 
 @Injectable()
@@ -177,8 +180,8 @@ export class DraftRoutesService {
     const route = await this.getEditableDraft(routeId, customerId);
     const pickups = this.requirePickups(route);
 
-    const { deliveryWaypointId } = await this.prisma.$transaction(
-      async (tx) => {
+    const { deliveryWaypointId, publicAccessToken } =
+      await this.prisma.$transaction(async (tx) => {
         const delivery = await tx.delivery.create({
           data: {
             items: {
@@ -207,11 +210,12 @@ export class DraftRoutesService {
             comment: dto.comment,
             arrivalStart: dto.arrivalStart,
             arrivalEnd: dto.arrivalEnd,
+            publicAccessToken: generatePublicAccessToken(),
             deliveries: {
               create: [{ deliveryId: delivery.id }],
             },
           },
-          select: { id: true },
+          select: { id: true, publicAccessToken: true },
         });
 
         if (pickups.length > 0) {
@@ -223,7 +227,10 @@ export class DraftRoutesService {
           });
         }
 
-        return { deliveryWaypointId: waypoint.id };
+        return {
+          deliveryWaypointId: waypoint.id,
+          publicAccessToken: waypoint.publicAccessToken!,
+        };
       },
     );
 
@@ -249,7 +256,10 @@ export class DraftRoutesService {
       existingComponents: this.parsePaymentComponents(route.paymentComponents),
     });
 
-    return this.mutationResult(deliveryWaypointId, paymentComponents);
+    return {
+      ...this.mutationResult(deliveryWaypointId, paymentComponents),
+      publicAccessToken,
+    };
   }
 
   async updateWaypoint(

@@ -3,7 +3,6 @@ import {
   Body,
   ConflictException,
   Controller,
-  Delete,
   ForbiddenException,
   Get,
   NotFoundException,
@@ -13,184 +12,48 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { Public } from '../auth/decorators/public.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Role } from '../generated/prisma/client';
 import type { PublicUser } from '../users/users.service';
-import { DraftRoutesService } from './draft/draft-routes.service';
-import {
-  CreateDraftDeliveryWaypointDto,
-  CreateDraftPickupWaypointDto,
-  UpdateDraftDeliveryItemsDto,
-  UpdateDraftWaypointDto,
-} from './draft/dto/draft-route.dto';
+import { AssignCourierDto } from './dto/assign-courier.dto';
+import { MarkWaypointArrivalDto } from './dto/mark-waypoint-arrival.dto';
 import { SearchRoutesQueryDto } from './dto/search-routes-query.dto';
 import {
-  CustomerProfileRequiredError,
-  DraftCannotDeleteLastPickupError,
-  DraftDeliveryWaypointRequiredError,
-  DraftNotReadyToPublishError,
-  DraftNothingToUndoError,
-  DraftPickupRequiredError,
-  DraftRouteAlreadyPublishedError,
-  DraftRouteNotFoundError,
-  DraftRouteNotPublishedError,
-  DraftWaypointNotFoundError,
-  RouteDistanceWaypointsRequiredError,
-  RouteZonesNotInitializedError,
+  CourierProfileRequiredError,
+  PublicWaypointLinkNotFoundError,
+  RouteAlreadyAssignedError,
+  RouteCourierNotFoundError,
+  RouteCustomerNotFoundError,
+  RouteMustBePublishedError,
+  RouteNotAssignedToCourierError,
+  RouteNotFoundError,
+  RouteWaypointNotFoundError,
 } from './routes.errors';
 import { RoutesService } from './routes.service';
 
 @Controller('routes')
 export class RoutesController {
-  constructor(
-    private readonly routesService: RoutesService,
-    private readonly draftRoutesService: DraftRoutesService,
-  ) {}
+  constructor(private readonly routesService: RoutesService) {}
 
-  @Roles(Role.CUSTOMER)
-  @Post('draft')
-  async createDraft(@CurrentUser() user: PublicUser) {
+  @Public()
+  @Get('public/:token/location')
+  async getCourierLocationByPublicAccessToken(@Param('token') token: string) {
     try {
-      return await this.draftRoutesService.createDraft(user);
-    } catch (error) {
-      this.rethrowAsHttp(error);
-    }
-  }
-
-  @Roles(Role.CUSTOMER)
-  @Get('draft/:routeId')
-  async getDraft(
-    @Param('routeId', ParseIntPipe) routeId: number,
-    @CurrentUser() user: PublicUser,
-  ) {
-    try {
-      return await this.draftRoutesService.getDraft(routeId, user);
-    } catch (error) {
-      this.rethrowAsHttp(error);
-    }
-  }
-
-  @Roles(Role.CUSTOMER)
-  @Post('draft/:routeId/pickup')
-  async addDraftPickup(
-    @Param('routeId', ParseIntPipe) routeId: number,
-    @Body() dto: CreateDraftPickupWaypointDto,
-    @CurrentUser() user: PublicUser,
-  ) {
-    try {
-      return await this.draftRoutesService.addPickup(routeId, user, dto);
-    } catch (error) {
-      this.rethrowAsHttp(error);
-    }
-  }
-
-  @Roles(Role.CUSTOMER)
-  @Post('draft/:routeId/delivery')
-  async addDraftDelivery(
-    @Param('routeId', ParseIntPipe) routeId: number,
-    @Body() dto: CreateDraftDeliveryWaypointDto,
-    @CurrentUser() user: PublicUser,
-  ) {
-    try {
-      return await this.draftRoutesService.addDelivery(routeId, user, dto);
-    } catch (error) {
-      this.rethrowAsHttp(error);
-    }
-  }
-
-  @Roles(Role.CUSTOMER)
-  @Post('draft/:routeId/undo-delivery')
-  async undoLastDraftDelivery(
-    @Param('routeId', ParseIntPipe) routeId: number,
-    @CurrentUser() user: PublicUser,
-  ) {
-    try {
-      return await this.draftRoutesService.undoLastDelivery(routeId, user);
-    } catch (error) {
-      this.rethrowAsHttp(error);
-    }
-  }
-
-  @Roles(Role.CUSTOMER)
-  @Patch('draft/:routeId/waypoints/:waypointId')
-  async updateDraftWaypoint(
-    @Param('routeId', ParseIntPipe) routeId: number,
-    @Param('waypointId', ParseIntPipe) waypointId: number,
-    @Body() dto: UpdateDraftWaypointDto,
-    @CurrentUser() user: PublicUser,
-  ) {
-    try {
-      return await this.draftRoutesService.updateWaypoint(
-        routeId,
-        waypointId,
-        user,
-        dto,
+      return await this.routesService.getCourierLocationByPublicAccessToken(
+        token,
       );
     } catch (error) {
       this.rethrowAsHttp(error);
     }
   }
 
-  @Roles(Role.CUSTOMER)
-  @Patch('draft/:routeId/waypoints/:waypointId/items')
-  async updateDraftDeliveryItems(
-    @Param('routeId', ParseIntPipe) routeId: number,
-    @Param('waypointId', ParseIntPipe) waypointId: number,
-    @Body() dto: UpdateDraftDeliveryItemsDto,
-    @CurrentUser() user: PublicUser,
-  ) {
+  @Public()
+  @Get('public/:token')
+  async getByPublicAccessToken(@Param('token') token: string) {
     try {
-      return await this.draftRoutesService.updateDeliveryItems(
-        routeId,
-        waypointId,
-        user,
-        dto,
-      );
-    } catch (error) {
-      this.rethrowAsHttp(error);
-    }
-  }
-
-  @Roles(Role.CUSTOMER)
-  @Delete('draft/:routeId/waypoints/:waypointId')
-  async deleteDraftWaypoint(
-    @Param('routeId', ParseIntPipe) routeId: number,
-    @Param('waypointId', ParseIntPipe) waypointId: number,
-    @CurrentUser() user: PublicUser,
-  ) {
-    try {
-      return await this.draftRoutesService.deleteWaypoint(
-        routeId,
-        waypointId,
-        user,
-      );
-    } catch (error) {
-      this.rethrowAsHttp(error);
-    }
-  }
-
-  @Roles(Role.CUSTOMER)
-  @Post('draft/:routeId/publish')
-  async publishDraft(
-    @Param('routeId', ParseIntPipe) routeId: number,
-    @CurrentUser() user: PublicUser,
-  ) {
-    try {
-      return await this.draftRoutesService.publish(routeId, user);
-    } catch (error) {
-      this.rethrowAsHttp(error);
-    }
-  }
-
-  @Roles(Role.CUSTOMER)
-  @Post('draft/:routeId/unpublish')
-  async unpublishDraft(
-    @Param('routeId', ParseIntPipe) routeId: number,
-    @CurrentUser() user: PublicUser,
-  ) {
-    try {
-      return await this.draftRoutesService.unpublish(routeId, user);
+      return await this.routesService.getByPublicAccessToken(token);
     } catch (error) {
       this.rethrowAsHttp(error);
     }
@@ -203,18 +66,201 @@ export class RoutesController {
   }
 
   @Roles(Role.ADMIN)
+  @Get('in-progress/count')
+  countInProgressForAdmin() {
+    return this.routesService.countInProgressForAdmin();
+  }
+
+  @Roles(Role.ADMIN)
+  @Get('all/couriers/:courierId/in-progress')
+  async getInProgressForCourierByAdmin(
+    @Param('courierId', ParseIntPipe) courierId: number,
+    @Query() query: SearchRoutesQueryDto,
+  ) {
+    try {
+      return await this.routesService.getInProgressForCourierByAdmin(
+        courierId,
+        query,
+      );
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
+  }
+
+  @Roles(Role.ADMIN)
+  @Get('all/customers/:customerId/incomplete')
+  async getIncompleteForCustomerByAdmin(
+    @Param('customerId', ParseIntPipe) customerId: number,
+    @Query() query: SearchRoutesQueryDto,
+  ) {
+    try {
+      return await this.routesService.getIncompleteForCustomerByAdmin(
+        customerId,
+        query,
+      );
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
+  }
+
+  @Roles(Role.ADMIN)
+  @Get('all/customers/:customerId/complete')
+  async getCompleteForCustomerByAdmin(
+    @Param('customerId', ParseIntPipe) customerId: number,
+    @Query() query: SearchRoutesQueryDto,
+  ) {
+    try {
+      return await this.routesService.getCompleteForCustomerByAdmin(
+        customerId,
+        query,
+      );
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
+  }
+
+  @Roles(Role.ADMIN)
   @Get('all/:id')
   getForAdmin(@Param('id') id: string) {
     return this.routesService.getForAdmin(id);
   }
 
   @Roles(Role.CUSTOMER)
-  @Get()
-  async getAllForCustomer(
+  @Get('incomplete')
+  async getIncompleteForCustomer(
     @CurrentUser() user: PublicUser,
     @Query() query: SearchRoutesQueryDto,
   ) {
-    return await this.routesService.getAllForCustomer(user.customer!.id, query);
+    return await this.routesService.getIncompleteForCustomer(
+      user.customer!.id,
+      query,
+    );
+  }
+
+  @Roles(Role.CUSTOMER)
+  @Get('complete')
+  async getCompleteForCustomer(
+    @CurrentUser() user: PublicUser,
+    @Query() query: SearchRoutesQueryDto,
+  ) {
+    return await this.routesService.getCompleteForCustomer(
+      user.customer!.id,
+      query,
+    );
+  }
+
+  @Roles(Role.COURIER)
+  @Get('available')
+  async getAvailableForCourier(
+    @CurrentUser() user: PublicUser,
+    @Query() query: SearchRoutesQueryDto,
+  ) {
+    try {
+      return await this.routesService.getAvailableForCourier(user, query);
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
+  }
+
+  @Roles(Role.COURIER)
+  @Get('in-progress')
+  async getInProgressForCourier(
+    @CurrentUser() user: PublicUser,
+    @Query() query: SearchRoutesQueryDto,
+  ) {
+    try {
+      return await this.routesService.getInProgressForCourier(user, query);
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
+  }
+
+  @Roles(Role.COURIER)
+  @Get('completed')
+  async getCompletedForCourier(
+    @CurrentUser() user: PublicUser,
+    @Query() query: SearchRoutesQueryDto,
+  ) {
+    try {
+      return await this.routesService.getCompletedForCourier(user, query);
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
+  }
+
+  @Roles(Role.COURIER)
+  @Get('courier/:id')
+  async getForCourier(
+    @CurrentUser() user: PublicUser,
+    @Param('id', ParseIntPipe) routeId: number,
+  ) {
+    try {
+      return await this.routesService.getForCourier(user, routeId);
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
+  }
+
+  @Roles(Role.ADMIN)
+  @Patch(':id/courier')
+  async assignCourier(
+    @Param('id', ParseIntPipe) routeId: number,
+    @Body() dto: AssignCourierDto,
+  ) {
+    try {
+      return await this.routesService.assignCourier(routeId, dto.courierId);
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
+  }
+
+  @Roles(Role.COURIER)
+  @Post(':id/claim')
+  async claimRoute(
+    @Param('id', ParseIntPipe) routeId: number,
+    @CurrentUser() user: PublicUser,
+  ) {
+    try {
+      return await this.routesService.claimRoute(routeId, user);
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
+  }
+
+  @Roles(Role.COURIER)
+  @Post(':routeId/waypoints/:waypointId/arrival')
+  async markWaypointArrivalByCourier(
+    @Param('routeId', ParseIntPipe) routeId: number,
+    @Param('waypointId', ParseIntPipe) waypointId: number,
+    @CurrentUser() user: PublicUser,
+  ) {
+    try {
+      return await this.routesService.markWaypointArrivalByCourier(
+        routeId,
+        waypointId,
+        user,
+      );
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
+  }
+
+  @Roles(Role.ADMIN)
+  @Patch(':routeId/waypoints/:waypointId/arrival')
+  async markWaypointArrivalByAdmin(
+    @Param('routeId', ParseIntPipe) routeId: number,
+    @Param('waypointId', ParseIntPipe) waypointId: number,
+    @Body() dto: MarkWaypointArrivalDto,
+  ) {
+    try {
+      return await this.routesService.markWaypointArrivalByAdmin(
+        routeId,
+        waypointId,
+        dto.actualArrivalTime,
+      );
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
   }
 
   @Roles(Role.CUSTOMER)
@@ -227,60 +273,40 @@ export class RoutesController {
   }
 
   private rethrowAsHttp(error: unknown): never {
-    if (error instanceof CustomerProfileRequiredError) {
-      throw new ForbiddenException('Профиль клиента не найден');
+    if (error instanceof CourierProfileRequiredError) {
+      throw new ForbiddenException('Профиль курьера не найден');
     }
 
-    if (error instanceof RouteZonesNotInitializedError) {
-      throw new NotFoundException('Зоны маршрута не инициализированы');
+    if (error instanceof RouteNotFoundError) {
+      throw new NotFoundException('Маршрут не найден');
     }
 
-    if (error instanceof RouteDistanceWaypointsRequiredError) {
-      throw new BadRequestException(
-        'Нужна хотя бы одна точка PICKUP и одна DELIVERY',
-      );
+    if (error instanceof PublicWaypointLinkNotFoundError) {
+      throw new NotFoundException('Ссылка недействительна или заказ ещё не опубликован');
     }
 
-    if (error instanceof DraftRouteNotFoundError) {
-      throw new NotFoundException('Черновик маршрута не найден');
+    if (error instanceof RouteWaypointNotFoundError) {
+      throw new NotFoundException('Вейпоинт не найден на маршруте');
     }
 
-    if (error instanceof DraftWaypointNotFoundError) {
-      throw new NotFoundException('Вейпоинт черновика не найден');
+    if (error instanceof RouteCourierNotFoundError) {
+      throw new NotFoundException('Курьер не найден');
     }
 
-    if (error instanceof DraftRouteAlreadyPublishedError) {
-      throw new ConflictException('Маршрут уже опубликован');
+    if (error instanceof RouteCustomerNotFoundError) {
+      throw new NotFoundException('Заказчик не найден');
     }
 
-    if (error instanceof DraftRouteNotPublishedError) {
-      throw new ConflictException('Маршрут ещё не опубликован');
+    if (error instanceof RouteMustBePublishedError) {
+      throw new BadRequestException('Маршрут должен быть опубликован');
     }
 
-    if (error instanceof DraftPickupRequiredError) {
-      throw new BadRequestException('Сначала нужно добавить PICKUP-точку');
+    if (error instanceof RouteAlreadyAssignedError) {
+      throw new ConflictException('Маршрут уже назначен другому курьеру');
     }
 
-    if (error instanceof DraftNotReadyToPublishError) {
-      throw new BadRequestException(
-        'Для публикации нужны PICKUP, DELIVERY и рассчитанные ноги',
-      );
-    }
-
-    if (error instanceof DraftCannotDeleteLastPickupError) {
-      throw new BadRequestException(
-        'Нельзя удалить последний PICKUP, пока есть DELIVERY',
-      );
-    }
-
-    if (error instanceof DraftNothingToUndoError) {
-      throw new BadRequestException('Нет DELIVERY для отмены');
-    }
-
-    if (error instanceof DraftDeliveryWaypointRequiredError) {
-      throw new BadRequestException(
-        'Редактирование items доступно только для DELIVERY',
-      );
+    if (error instanceof RouteNotAssignedToCourierError) {
+      throw new ForbiddenException('Маршрут не назначен этому курьеру');
     }
 
     throw error;

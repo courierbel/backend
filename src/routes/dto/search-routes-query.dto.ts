@@ -21,7 +21,11 @@ export const SearchRoutesQuerySchema = z
     page: z.coerce.number().int().positive().default(1),
     limit: z.coerce.number().int().positive().default(1000),
 
-    /** Поиск по адресу, номеру заказа и т.п. */
+    /**
+     * Подстрока (case-insensitive) по адресам, телефонам,
+     * именам заказчика/курьера и названиям позиций посылки;
+     * точное совпадение Delivery.id при `#<id>`.
+     */
     searchStr: z.string().trim().min(1).optional(),
 
     /** Фильтр по Route.createdAt (начало диапазона, включительно). */
@@ -38,6 +42,11 @@ export const SearchRoutesQuerySchema = z
     pickupArrivalStartFrom: z.coerce.date().optional(),
     /** Фильтр по Waypoint.arrivalStart с типом PICKUP (конец диапазона). */
     pickupArrivalStartTo: z.coerce.date().optional(),
+
+    /** Фильтр по завершению маршрута (время, ISO datetime). См. buildCompletedInShiftRangeWhere. */
+    courierShiftStartFrom: z.coerce.date().optional(),
+    /** Верхняя граница: ни один waypoint.actualArrivalTime не позже этого момента. */
+    courierShiftStartTo: z.coerce.date().optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -64,6 +73,15 @@ export const SearchRoutesQuerySchema = z
       ctx,
       'pickupArrivalStart',
       'pickup waypoint arrivalStart',
+    );
+    addDateRangeIssue(
+      {
+        from: value.courierShiftStartFrom,
+        to: value.courierShiftStartTo,
+      },
+      ctx,
+      'courierShiftStart',
+      'route completion (actualArrivalTime)',
     );
   });
 

@@ -38,6 +38,7 @@ model Courier {
   user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   courierPresence CourierPresence?
+  courierShifts   CourierShift[]
   routes          Route[]
 
   @@map("couriers")
@@ -65,6 +66,15 @@ model CourierPresence {
   courier   Courier @relation(fields: [courierId], references: [id], onDelete: Cascade)
 
   @@map("courier_presences")
+}
+
+model CourierShift {
+  id Int @id @default(autoincrement())
+  startAt DateTime
+  endAt DateTime?
+  courierId Int
+  courier   Courier @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  @@map("courier_shifts")
 }
 
 model Customer {
@@ -184,6 +194,9 @@ model Waypoint {
   arrivalEnd        DateTime?
   actualArrivalTime DateTime?
   comment           String?
+
+  /** Уникальный токен для публичной ссылки (обычно у DELIVERY). */
+  publicAccessToken String? @unique
 
   routeId Int
   route   Route @relation(fields: [routeId], references: [id], onDelete: Cascade)

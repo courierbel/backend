@@ -133,7 +133,9 @@ Domain errors used by auth/users:
 
 - `UserAlreadyExistsError` — register, unique phone
 - `InvalidCredentialsError` — login failure
-- `UserNotFoundError` — user lookup by id (for future protected endpoints)
+- `UserNotFoundError` — user lookup by id (`GET /users/couriers|:customers/:userId`, …)
+
+API пользователей (списки / детали / типы): [`users.md`](./users.md).
 
 ## Password rules
 

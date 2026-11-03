@@ -40,3 +40,54 @@ export type RouteRecord = Prisma.RouteGetPayload<{
 export type RouteResponse = Omit<RouteRecord, 'paymentComponents'> & {
   paymentComponents: RoutePaymentComponents | null;
 };
+
+/** Include для публичного трекинга (без customer / payment). */
+export const publicTrackInclude = {
+  waypoints: {
+    include: {
+      deliveries: {
+        include: {
+          delivery: {
+            include: {
+              items: true,
+            },
+          },
+        },
+      },
+      waypointToZones: {
+        include: {
+          zone: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      },
+    },
+  },
+  courier: {
+    select: {
+      id: true,
+      title: true,
+    },
+  },
+} as const satisfies Prisma.RouteInclude;
+
+type PublicTrackRouteRecord = Prisma.RouteGetPayload<{
+  include: typeof publicTrackInclude;
+}>;
+
+export type PublicTrackWaypoint = Omit<
+  PublicTrackRouteRecord['waypoints'][number],
+  'publicAccessToken'
+>;
+
+/** Ответ публичной ссылки: все PICKUP + один DELIVERY по токену. */
+export type PublicDeliveryTrackResponse = {
+  routeId: number;
+  estimatedTime: number;
+  courier: PublicTrackRouteRecord['courier'];
+  pickups: PublicTrackWaypoint[];
+  delivery: PublicTrackWaypoint;
+};
