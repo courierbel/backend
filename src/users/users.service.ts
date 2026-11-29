@@ -34,7 +34,6 @@ export type PublicCourier = Omit<Courier, 'userId'> & {
 };
 
 export type PublicCustomer = Omit<Customer, 'userId'> & {
-  senderData: Omit<CustomerSenderData, 'customerId'> | null;
   legalData: Omit<CustomerLegalData, 'customerId'> | null;
 }
 
@@ -105,7 +104,6 @@ const publicUserSelect = {
     select: {
       id: true,
       title: true,
-      senderData: true,
       legalData: true,
     },
   },
@@ -174,12 +172,15 @@ export class UsersService {
   }
 
   toPublicUser(
-    user: Omit<PublicUser, 'courier'> & {
+    user: Omit<PublicUser, 'courier' | 'customer'> & {
       password?: string;
       courier?: Omit<PublicCourier, 'lastShift' | 'inProgressRouteIds'> & {
         courierShifts: PublicCourierShift[];
         routes: Array<{ id: number }>;
       } | null;
+      customer?:
+        | (Omit<PublicCustomer, 'senderData'>)
+        | null;
     },
   ): PublicUser {
     return {
@@ -189,8 +190,16 @@ export class UsersService {
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
       ...(user.courier ? { courier: this.toPublicCourier(user.courier) } : {}),
-      ...(user.customer ? { customer: user.customer } : {}),
+      ...(user.customer
+        ? { customer: this.toPublicCustomer(user.customer) }
+        : {}),
     };
+  }
+
+  private toPublicCustomer(
+    customer: Omit<PublicCustomer, 'senderData'>,
+  ): PublicCustomer {
+    return customer;
   }
 
   private toPublicCourier(

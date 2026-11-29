@@ -6,15 +6,9 @@ export class CustomerProfileRequiredError extends DomainError {
   }
 }
 
-export class CustomerSenderDataAlreadyExistsError extends DomainError {
-  constructor(customerId: number) {
-    super(`Sender data already exists for customer: ${customerId}`);
-  }
-}
-
 export class CustomerSenderDataNotFoundError extends DomainError {
-  constructor(customerId: number) {
-    super(`Sender data not found for customer: ${customerId}`);
+  constructor(senderDataId: number) {
+    super(`Sender data not found: ${senderDataId}`);
   }
 }
 

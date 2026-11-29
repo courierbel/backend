@@ -4,6 +4,7 @@
 
 Базовый путь: `/users`.  
 Auth / JWT — в [`authorization.md`](./authorization.md).  
+Сохранённые адреса клиента — [`customer-sender-data.md`](./customer-sender-data.md).  
 Presence курьера — [`courier-presence-admin.md`](./courier-presence-admin.md) / [`courier-presence-courier.md`](./courier-presence-courier.md).
 
 Все запросы требуют JWT:
@@ -65,6 +66,8 @@ type PublicCourier = {
 
 type CustomerSenderData = {
   id: number;
+  displayName: string | null;
+  isDefault: boolean;
   address: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -94,6 +97,7 @@ type CustomerLegalData = {
 type PublicCustomer = {
   id: number; // Customer.id
   title: string | null;
+  /** Только дефолтный сохранённый адрес (`isDefault: true`), иначе null. Список всех — [`customer-sender-data.md`](./customer-sender-data.md). */
   senderData: CustomerSenderData | null;
   legalData: CustomerLegalData | null;
 };
@@ -216,7 +220,7 @@ Authorization: Bearer <admin_token>
 Только `role === CUSTOMER`, сортировка `id asc`.
 
 **200** — `PaginatedUsers`  
-В каждом `item.customer` — `senderData` / `legalData` (если заполнены).
+В каждом `item.customer` — дефолтный `senderData` (или `null`) / `legalData` (если заполнены).
 
 ---
 
@@ -244,6 +248,8 @@ Authorization: Bearer <admin_token>
     "title": "ООО Ромашка",
     "senderData": {
       "id": 1,
+      "displayName": "Офис",
+      "isDefault": true,
       "address": "ул. Ленина 1",
       "latitude": 53.9,
       "longitude": 27.56,

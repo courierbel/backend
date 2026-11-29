@@ -85,7 +85,7 @@ model Customer {
   user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   legalData  CustomerLegalData?
-  senderData CustomerSenderData?
+  senderData CustomerSenderData[]
 
   routes Route[]
 
@@ -95,6 +95,9 @@ model Customer {
 model CustomerSenderData {
   id Int @id @default(autoincrement())
 
+  displayName String?
+  isDefault   Boolean @default(false)
+
   address   String?
   latitude  Float?
   longitude Float?
@@ -103,9 +106,10 @@ model CustomerSenderData {
   floor     String?
   flat      String?
 
-  customerId Int      @unique
+  customerId Int
   customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
+  @@index([customerId])
   @@map("customer_sender_data")
 }
 

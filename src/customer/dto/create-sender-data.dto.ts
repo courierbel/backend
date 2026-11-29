@@ -3,6 +3,8 @@ import { z } from 'zod';
 
 export const CreateSenderDataSchema = z
   .object({
+    displayName: z.string().trim().min(1).optional(),
+    isDefault: z.boolean().optional(),
     address: z.string().trim().min(1).optional(),
     latitude: z.number().optional(),
     longitude: z.number().optional(),

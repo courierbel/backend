@@ -2,9 +2,13 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
+  Get,
+  HttpCode,
   NotFoundException,
   Param,
+  ParseIntPipe,
   Patch,
   Post,
 } from '@nestjs/common';
@@ -16,7 +20,6 @@ import {
   CustomerLegalDataAlreadyExistsError,
   CustomerLegalDataNotFoundError,
   CustomerProfileRequiredError,
-  CustomerSenderDataAlreadyExistsError,
   CustomerSenderDataNotFoundError,
 } from './customer.errors';
 import { CreateLegalDataDto } from './dto/create-legal-data.dto';
@@ -34,6 +37,16 @@ export class CustomerController {
   ) {}
 
   @Roles(Role.CUSTOMER)
+  @Get('me/sender-data')
+  async listSenderData(@CurrentUser() user: PublicUser) {
+    try {
+      return await this.senderDataService.list(user.customer?.id);
+    } catch (error) {
+      this.rethrowAsHttp(error);
+    }
+  }
+
+  @Roles(Role.CUSTOMER)
   @Post('me/sender-data')
   async createSenderData(
     @CurrentUser() user: PublicUser,
@@ -47,28 +60,29 @@ export class CustomerController {
   }
 
   @Roles(Role.CUSTOMER)
-  @Patch('me/sender-data')
+  @Patch('me/sender-data/:id')
   async updateSenderData(
     @CurrentUser() user: PublicUser,
+    @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateSenderDataDto,
   ) {
     try {
-      return await this.senderDataService.update(user.customer?.id, dto);
+      return await this.senderDataService.update(user.customer?.id, id, dto);
     } catch (error) {
       this.rethrowAsHttp(error);
     }
   }
 
-  @Roles(Role.ADMIN)
-  @Patch(':id/sender-data')
-  async updateSenderDataById(
-    @Param('id') id: number,
-    @Body() dto: UpdateSenderDataDto,
+  @Roles(Role.CUSTOMER)
+  @Delete('me/sender-data/:id')
+  @HttpCode(204)
+  async deleteSenderData(
+    @CurrentUser() user: PublicUser,
+    @Param('id', ParseIntPipe) id: number,
   ) {
     try {
-      return await this.senderDataService.update(id, dto);
-    }
-    catch (error) {
+      await this.senderDataService.delete(user.customer?.id, id);
+    } catch (error) {
       this.rethrowAsHttp(error);
     }
   }
@@ -102,13 +116,12 @@ export class CustomerController {
   @Roles(Role.ADMIN)
   @Patch(':id/legal-data')
   async updateLegalDataById(
-    @Param('id') id: number,
+    @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateLegalDataDto,
   ) {
     try {
       return await this.legalDataService.update(id, dto);
-    }
-    catch (error) {
+    } catch (error) {
       this.rethrowAsHttp(error);
     }
   }
@@ -118,10 +131,7 @@ export class CustomerController {
       throw new ForbiddenException('Профиль клиента не найден');
     }
 
-    if (
-      error instanceof CustomerSenderDataAlreadyExistsError ||
-      error instanceof CustomerLegalDataAlreadyExistsError
-    ) {
+    if (error instanceof CustomerLegalDataAlreadyExistsError) {
       throw new ConflictException('Данные уже существуют');
     }
 
