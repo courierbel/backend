@@ -15,3 +15,9 @@ export class UserNotFoundError extends DomainError {
     );
   }
 }
+
+export class CourierProfileRequiredError extends DomainError {
+  constructor() {
+    super('Courier profile is required');
+  }
+}

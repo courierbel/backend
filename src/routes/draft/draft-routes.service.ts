@@ -1,12 +1,17 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, WaypointType } from '../../generated/prisma/client';
+import {
+  Prisma,
+  TransactionType,
+  WaypointType,
+} from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   emptyPaymentComponents,
-  routePaymentLegKey,
+  routePaymentWindowKey,
   RoutePaymentComponents,
   TariffsService,
 } from '../../tariffs/tariffs.service';
+import { TransactionsService } from '../../transactions/transactions.service';
 import type { PublicUser } from '../../users/users.service';
 import { RouteDistanceService } from '../distance/route-distance.service';
 import type { PathZoneSegment } from '../distance/route-zone-geometry';
@@ -17,9 +22,10 @@ import {
   DraftCannotDeleteLastPickupError,
   DraftDeliveryWaypointRequiredError,
   DraftNotReadyToPublishError,
-  DraftNothingToUndoError,
+  DraftPickupAlreadyExistsError,
   DraftPickupRequiredError,
   DraftRouteAlreadyPublishedError,
+  DraftRouteHasCourierError,
   DraftRouteNotFoundError,
   DraftRouteNotPublishedError,
   DraftWaypointNotFoundError,
@@ -54,6 +60,7 @@ type DraftRouteRecord = {
   paymentAmount: number;
   estimatedTime: number;
   paymentComponents: Prisma.JsonValue | null;
+  paymentTransactionId: number | null;
   waypoints: DraftWaypoint[];
 };
 
@@ -72,6 +79,7 @@ export class DraftRoutesService {
     private readonly prisma: PrismaService,
     private readonly routeDistanceService: RouteDistanceService,
     private readonly tariffsService: TariffsService,
+    private readonly transactionsService: TransactionsService,
   ) {}
 
   async createDraft(user: PublicUser): Promise<{ id: number }> {
@@ -105,9 +113,13 @@ export class DraftRoutesService {
       throw new DraftRouteNotFoundError(routeId);
     }
 
+    const { rewardTransaction, ...rest } = route;
+    void rewardTransaction;
+
     return {
-      ...route,
+      ...rest,
       paymentComponents: this.parsePaymentComponents(route.paymentComponents),
+      courierRewardAmount: null,
     };
   }
 
@@ -118,6 +130,10 @@ export class DraftRoutesService {
   ): Promise<DraftMutationResult> {
     const customerId = this.requireCustomerId(user);
     const route = await this.getEditableDraft(routeId, customerId);
+
+    if (this.pickupsOf(route).length > 0) {
+      throw new DraftPickupAlreadyExistsError(routeId);
+    }
 
     const waypoint = await this.prisma.waypoint.create({
       data: {
@@ -159,11 +175,10 @@ export class DraftRoutesService {
         ),
       });
 
-      paymentComponents = await this.recalculatePickupAgainstDeliveries({
-        route,
+      paymentComponents = await this.recalculateSequentialChain({
+        routeId: route.id,
         pickup,
         deliveries,
-        allPickups: [...this.pickupsOf(route), pickup],
         existingComponents: paymentComponents,
       });
     }
@@ -178,7 +193,7 @@ export class DraftRoutesService {
   ): Promise<DraftMutationResult> {
     const customerId = this.requireCustomerId(user);
     const route = await this.getEditableDraft(routeId, customerId);
-    const pickups = this.requirePickups(route);
+    const pickup = this.requirePickup(route);
 
     const { deliveryWaypointId, publicAccessToken } =
       await this.prisma.$transaction(async (tx) => {
@@ -218,21 +233,18 @@ export class DraftRoutesService {
           select: { id: true, publicAccessToken: true },
         });
 
-        if (pickups.length > 0) {
-          await tx.deliveryOnWaypoint.createMany({
-            data: pickups.map((pickup) => ({
-              deliveryId: delivery.id,
-              waypointId: pickup.id,
-            })),
-          });
-        }
+        await tx.deliveryOnWaypoint.create({
+          data: {
+            deliveryId: delivery.id,
+            waypointId: pickup.id,
+          },
+        });
 
         return {
           deliveryWaypointId: waypoint.id,
           publicAccessToken: waypoint.publicAccessToken!,
         };
-      },
-    );
+      });
 
     const deliveryWaypoint: DraftWaypoint = {
       id: deliveryWaypointId,
@@ -249,10 +261,11 @@ export class DraftRoutesService {
       arrivalEnd: dto.arrivalEnd ?? null,
     };
 
-    const paymentComponents = await this.recalculateDeliveryAgainstPickups({
-      route,
-      pickups,
-      delivery: deliveryWaypoint,
+    const deliveries = [...this.deliveriesOf(route), deliveryWaypoint];
+    const paymentComponents = await this.recalculateSequentialChain({
+      routeId: route.id,
+      pickup,
+      deliveries,
       existingComponents: this.parsePaymentComponents(route.paymentComponents),
     });
 
@@ -303,39 +316,30 @@ export class DraftRoutesService {
     );
 
     if (waypoint.waypointType === WaypointType.DELIVERY) {
-      const pickups = this.requirePickups(route);
+      const pickup = this.requirePickup(route);
+      const deliveries = this.deliveriesOf(route).map((item) =>
+        item.id === nextWaypoint.id ? nextWaypoint : item,
+      );
 
       if (coordsChanged) {
-        paymentComponents = await this.recalculateDeliveryAgainstPickups({
-          route,
-          pickups,
-          delivery: nextWaypoint,
+        paymentComponents = await this.recalculateSequentialChain({
+          routeId: route.id,
+          pickup,
+          deliveries,
           existingComponents: paymentComponents,
         });
       } else if (windowChanged) {
-        paymentComponents = await this.recalculateDeliveryPricesOnly({
+        paymentComponents = await this.recalculateDeliveryWindowOnly({
           routeId: route.id,
-          pickups,
           delivery: nextWaypoint,
           existingComponents: paymentComponents,
         });
       }
     } else if (waypoint.waypointType === WaypointType.PICKUP) {
       const deliveries = this.deliveriesOf(route);
-      const allPickups = this.pickupsOf(route).map((item) =>
-        item.id === nextWaypoint.id ? nextWaypoint : item,
-      );
 
       if (coordsChanged && deliveries.length > 0) {
-        paymentComponents = await this.recalculatePickupAgainstDeliveries({
-          route,
-          pickup: nextWaypoint,
-          deliveries,
-          allPickups,
-          existingComponents: paymentComponents,
-        });
-      } else if (windowChanged && deliveries.length > 0) {
-        paymentComponents = await this.recalculatePickupPricesOnly({
+        paymentComponents = await this.recalculateSequentialChain({
           routeId: route.id,
           pickup: nextWaypoint,
           deliveries,
@@ -422,22 +426,6 @@ export class DraftRoutesService {
     throw new DraftWaypointNotFoundError(routeId, waypointId);
   }
 
-  async undoLastDelivery(
-    routeId: number,
-    user: PublicUser,
-  ): Promise<DraftMutationResult> {
-    const customerId = this.requireCustomerId(user);
-    const route = await this.getEditableDraft(routeId, customerId);
-    const deliveries = this.deliveriesOf(route);
-
-    if (deliveries.length === 0) {
-      throw new DraftNothingToUndoError(routeId);
-    }
-
-    const last = deliveries[deliveries.length - 1];
-    return this.deleteDeliveryWaypoint(route, last);
-  }
-
   async publish(routeId: number, user: PublicUser): Promise<RouteResponse> {
     const customerId = this.requireCustomerId(user);
     const route = await this.getEditableDraft(routeId, customerId);
@@ -445,7 +433,7 @@ export class DraftRoutesService {
     const pickups = this.pickupsOf(route);
     const deliveries = this.deliveriesOf(route);
 
-    if (pickups.length === 0 || deliveries.length === 0) {
+    if (pickups.length !== 1 || deliveries.length === 0) {
       throw new DraftNotReadyToPublishError(routeId);
     }
 
@@ -453,24 +441,54 @@ export class DraftRoutesService {
       route.paymentComponents,
     );
 
-    for (const pickup of pickups) {
-      for (const delivery of deliveries) {
-        const key = routePaymentLegKey(pickup.id, delivery.id);
-        if (!paymentComponents.legs[key]) {
-          throw new DraftNotReadyToPublishError(routeId);
-        }
+    if (paymentComponents.distance.duration <= 0) {
+      throw new DraftNotReadyToPublishError(routeId);
+    }
+
+    for (const delivery of deliveries) {
+      if (!paymentComponents.windows[routePaymentWindowKey(delivery.id)]) {
+        throw new DraftNotReadyToPublishError(routeId);
       }
     }
 
-    await this.prisma.route.update({
-      where: { id: routeId },
-      data: {
-        published: true,
-        paymentAmount: paymentComponents.totalPrice,
-        paymentComponents,
-        estimatedTime:
-          this.tariffsService.estimatedTimeSeconds(paymentComponents),
-      },
+    const paymentAmount = paymentComponents.totalPrice;
+
+    await this.prisma.$transaction(async (tx) => {
+      let paymentTransactionId = route.paymentTransactionId;
+
+      if (paymentAmount > 0) {
+        if (paymentTransactionId == null) {
+          const freeze = await this.transactionsService.apply(
+            user.id,
+            {
+              type: TransactionType.FREEZE,
+              amount: paymentAmount,
+              description: `Заморозка оплаты маршрута #${routeId}`,
+            },
+            tx,
+          );
+          paymentTransactionId = freeze.id;
+        } else {
+          await this.transactionsService.adjustFreeze(
+            paymentTransactionId,
+            paymentAmount,
+            tx,
+          );
+        }
+      } else if (paymentTransactionId != null) {
+        await this.transactionsService.releaseFreeze(paymentTransactionId, tx);
+        paymentTransactionId = null;
+      }
+
+      await tx.route.update({
+        where: { id: routeId },
+        data: {
+          published: true,
+          paymentAmount,
+          paymentComponents,
+          paymentTransactionId,
+        },
+      });
     });
 
     const published = await this.prisma.route.findUniqueOrThrow({
@@ -478,9 +496,13 @@ export class DraftRoutesService {
       include: routeInclude,
     });
 
+    const { rewardTransaction, ...rest } = published;
+    void rewardTransaction;
+
     return {
-      ...published,
+      ...rest,
       paymentComponents,
+      courierRewardAmount: null,
     };
   }
 
@@ -503,15 +525,23 @@ export class DraftRoutesService {
       throw new DraftRouteNotPublishedError(routeId);
     }
 
+    if (route.courierId != null) {
+      throw new DraftRouteHasCourierError(routeId);
+    }
+
     const updated = await this.prisma.route.update({
       where: { id: routeId },
       data: { published: false },
       include: routeInclude,
     });
 
+    const { rewardTransaction, ...rest } = updated;
+    void rewardTransaction;
+
     return {
-      ...updated,
+      ...rest,
       paymentComponents: this.parsePaymentComponents(updated.paymentComponents),
+      courierRewardAmount: null,
     };
   }
 
@@ -526,6 +556,9 @@ export class DraftRoutesService {
     const deliveryIds = [...new Set(links.map((link) => link.deliveryId))];
 
     await this.prisma.$transaction(async (tx) => {
+      await tx.waypointToZone.deleteMany({
+        where: { waypointId: waypoint.id },
+      });
       await tx.waypoint.delete({ where: { id: waypoint.id } });
 
       if (deliveryIds.length > 0) {
@@ -535,12 +568,31 @@ export class DraftRoutesService {
       }
     });
 
-    const paymentComponents = this.tariffsService.removeLegsByDeliveryWaypointId(
+    const remainingDeliveries = this.deliveriesOf(route).filter(
+      (item) => item.id !== waypoint.id,
+    );
+    let paymentComponents = this.tariffsService.removeWindowByDeliveryWaypointId(
       this.parsePaymentComponents(route.paymentComponents),
       waypoint.id,
     );
 
-    await this.persistPayment(route.id, paymentComponents);
+    if (remainingDeliveries.length > 0) {
+      paymentComponents = await this.recalculateSequentialChain({
+        routeId: route.id,
+        pickup: this.requirePickup(route),
+        deliveries: remainingDeliveries,
+        existingComponents: paymentComponents,
+      });
+    } else {
+      paymentComponents = this.tariffsService.setDistance(
+        paymentComponents,
+        this.tariffsService.calculateDistancePrice({
+          outsideMeters: 0,
+          duration: 0,
+        }),
+      );
+      await this.persistPayment(route.id, paymentComponents);
+    }
 
     return this.mutationResult(waypoint.id, paymentComponents);
   }
@@ -549,179 +601,85 @@ export class DraftRoutesService {
     route: DraftRouteRecord,
     waypoint: DraftWaypoint,
   ): Promise<DraftMutationResult> {
-    const pickups = this.pickupsOf(route);
     const deliveries = this.deliveriesOf(route);
 
-    if (pickups.length === 1 && deliveries.length > 0) {
+    if (deliveries.length > 0) {
       throw new DraftCannotDeleteLastPickupError(route.id);
     }
 
     await this.prisma.waypoint.delete({ where: { id: waypoint.id } });
 
-    let paymentComponents = this.tariffsService.removeLegsByPickupWaypointId(
-      this.parsePaymentComponents(route.paymentComponents),
-      waypoint.id,
-    );
-
-    const remainingPickups = pickups.filter((item) => item.id !== waypoint.id);
-
-    if (deliveries.length > 0 && remainingPickups.length > 0) {
-      paymentComponents = await this.rebuildZonesForDeliveries({
-        routeId: route.id,
-        pickups: remainingPickups,
-        deliveries,
-        paymentComponents,
-      });
-    } else {
-      await this.persistPayment(route.id, paymentComponents);
-    }
+    const paymentComponents = emptyPaymentComponents();
+    await this.persistPayment(route.id, paymentComponents);
 
     return this.mutationResult(waypoint.id, paymentComponents);
   }
 
-  private async recalculateDeliveryAgainstPickups(params: {
-    route: DraftRouteRecord;
-    pickups: DraftWaypoint[];
-    delivery: DraftWaypoint;
-    existingComponents: RoutePaymentComponents;
-  }): Promise<RoutePaymentComponents> {
-    const { route, pickups, delivery, existingComponents } = params;
-    let paymentComponents = existingComponents;
-    const mergedSegments: PathZoneSegment[] = [];
-
-    for (const pickup of pickups) {
-      const { priced, segments } = await this.priceLeg(pickup, delivery);
-      mergedSegments.push(...segments);
-      paymentComponents = this.tariffsService.upsertLeg(
-        paymentComponents,
-        priced,
-      );
-    }
-
-    await this.persistDeliveryZonesAndPayment({
-      routeId: route.id,
-      deliveryWaypointId: delivery.id,
-      segments: mergedSegments,
-      paymentComponents,
-    });
-
-    return paymentComponents;
-  }
-
-  private async recalculatePickupAgainstDeliveries(params: {
-    route: DraftRouteRecord;
-    pickup: DraftWaypoint;
-    deliveries: DraftWaypoint[];
-    allPickups: DraftWaypoint[];
-    existingComponents: RoutePaymentComponents;
-  }): Promise<RoutePaymentComponents> {
-    const { route, pickup, deliveries, allPickups, existingComponents } =
-      params;
-    let paymentComponents = existingComponents;
-
-    for (const delivery of deliveries) {
-      const { priced } = await this.priceLeg(pickup, delivery);
-      paymentComponents = this.tariffsService.upsertLeg(
-        paymentComponents,
-        priced,
-      );
-    }
-
-    return this.rebuildZonesForDeliveries({
-      routeId: route.id,
-      pickups: allPickups,
-      deliveries,
-      paymentComponents,
-    });
-  }
-
-  private async recalculateDeliveryPricesOnly(params: {
-    routeId: number;
-    pickups: DraftWaypoint[];
-    delivery: DraftWaypoint;
-    existingComponents: RoutePaymentComponents;
-  }): Promise<RoutePaymentComponents> {
-    const { routeId, pickups, delivery, existingComponents } = params;
-    let paymentComponents = existingComponents;
-
-    for (const pickup of pickups) {
-      const key = routePaymentLegKey(pickup.id, delivery.id);
-      const existingLeg = paymentComponents.legs[key];
-
-      paymentComponents = this.tariffsService.upsertLeg(
-        paymentComponents,
-        this.tariffsService.calculateLegPrice({
-          pickupWaypointId: pickup.id,
-          deliveryWaypointId: delivery.id,
-          arrivalStart: delivery.arrivalStart,
-          arrivalEnd: delivery.arrivalEnd,
-          outsideMeters: existingLeg?.outsideMeters ?? 0,
-          duration: existingLeg?.duration ?? 0,
-        }),
-      );
-    }
-
-    await this.persistPayment(routeId, paymentComponents);
-    return paymentComponents;
-  }
-
-  private async recalculatePickupPricesOnly(params: {
+  private async recalculateSequentialChain(params: {
     routeId: number;
     pickup: DraftWaypoint;
     deliveries: DraftWaypoint[];
     existingComponents: RoutePaymentComponents;
   }): Promise<RoutePaymentComponents> {
     const { routeId, pickup, deliveries, existingComponents } = params;
-    let paymentComponents = existingComponents;
 
-    for (const delivery of deliveries) {
-      const key = routePaymentLegKey(pickup.id, delivery.id);
-      const existingLeg = paymentComponents.legs[key];
-
-      paymentComponents = this.tariffsService.upsertLeg(
-        paymentComponents,
-        this.tariffsService.calculateLegPrice({
-          pickupWaypointId: pickup.id,
-          deliveryWaypointId: delivery.id,
-          arrivalStart: delivery.arrivalStart,
-          arrivalEnd: delivery.arrivalEnd,
-          outsideMeters: existingLeg?.outsideMeters ?? 0,
-          duration: existingLeg?.duration ?? 0,
+    if (deliveries.length === 0) {
+      const cleared = this.tariffsService.setDistance(
+        { ...existingComponents, windows: {} },
+        this.tariffsService.calculateDistancePrice({
+          outsideMeters: 0,
+          duration: 0,
         }),
       );
+      await this.persistPayment(routeId, cleared);
+      return cleared;
     }
 
-    await this.persistPayment(routeId, paymentComponents);
-    return paymentComponents;
-  }
+    const orderedDeliveries = [...deliveries].sort((a, b) => a.id - b.id);
+    const distances =
+      await this.routeDistanceService.calculatePickupToDeliveryDistances([
+        {
+          latitude: pickup.latitude,
+          longitude: pickup.longitude,
+          waypointType: WaypointType.PICKUP,
+        },
+        ...orderedDeliveries.map((delivery) => ({
+          latitude: delivery.latitude,
+          longitude: delivery.longitude,
+          waypointType: WaypointType.DELIVERY,
+        })),
+      ]);
 
-  private async rebuildZonesForDeliveries(params: {
-    routeId: number;
-    pickups: DraftWaypoint[];
-    deliveries: DraftWaypoint[];
-    paymentComponents: RoutePaymentComponents;
-  }): Promise<RoutePaymentComponents> {
-    const { routeId, pickups, deliveries, paymentComponents } = params;
+    let paymentComponents = this.tariffsService.setDistance(
+      existingComponents,
+      this.tariffsService.calculateDistancePrice({
+        outsideMeters: distances.outsideMeters,
+        duration: distances.duration,
+      }),
+    );
+
+    const windows: RoutePaymentComponents['windows'] = {};
+    for (const delivery of orderedDeliveries) {
+      const window = this.tariffsService.calculateWindowPrice({
+        deliveryWaypointId: delivery.id,
+        arrivalStart: delivery.arrivalStart,
+        arrivalEnd: delivery.arrivalEnd,
+      });
+      windows[routePaymentWindowKey(delivery.id)] = window;
+    }
+    paymentComponents = this.tariffsService.withTotal({
+      ...paymentComponents,
+      windows,
+    });
+
     const zoneIds = await this.loadZoneIdsByName();
-
     const prepared: Array<{
       deliveryWaypointId: number;
-      segments: PathZoneSegment[];
-    }> = [];
-
-    for (const delivery of deliveries) {
-      const mergedSegments: PathZoneSegment[] = [];
-
-      for (const pickup of pickups) {
-        const { segments } = await this.priceLeg(pickup, delivery);
-        mergedSegments.push(...segments);
-      }
-
-      prepared.push({
-        deliveryWaypointId: delivery.id,
-        segments: mergedSegments,
-      });
-    }
+      segments: readonly PathZoneSegment[];
+    }> = distances.legs.map((leg, index) => ({
+      deliveryWaypointId: orderedDeliveries[index].id,
+      segments: leg.segments,
+    }));
 
     await this.prisma.$transaction(async (tx) => {
       for (const item of prepared) {
@@ -757,72 +715,24 @@ export class DraftRoutesService {
     return paymentComponents;
   }
 
-  private async priceLeg(pickup: DraftWaypoint, delivery: DraftWaypoint) {
-    const distances =
-      await this.routeDistanceService.calculatePickupToDeliveryDistances([
-        {
-          latitude: pickup.latitude,
-          longitude: pickup.longitude,
-          waypointType: WaypointType.PICKUP,
-        },
-        {
-          latitude: delivery.latitude,
-          longitude: delivery.longitude,
-          waypointType: WaypointType.DELIVERY,
-        },
-      ]);
+  private async recalculateDeliveryWindowOnly(params: {
+    routeId: number;
+    delivery: DraftWaypoint;
+    existingComponents: RoutePaymentComponents;
+  }): Promise<RoutePaymentComponents> {
+    const { routeId, delivery, existingComponents } = params;
 
-    const leg = distances.legs[0];
-
-    return {
-      segments: leg?.segments ?? [],
-      priced: this.tariffsService.calculateLegPrice({
-        pickupWaypointId: pickup.id,
+    const paymentComponents = this.tariffsService.upsertWindow(
+      existingComponents,
+      this.tariffsService.calculateWindowPrice({
         deliveryWaypointId: delivery.id,
         arrivalStart: delivery.arrivalStart,
         arrivalEnd: delivery.arrivalEnd,
-        outsideMeters: leg?.outsideMeters ?? 0,
-        duration: leg?.duration ?? 0,
       }),
-    };
-  }
+    );
 
-  private async persistDeliveryZonesAndPayment(params: {
-    routeId: number;
-    deliveryWaypointId: number;
-    segments: readonly PathZoneSegment[];
-    paymentComponents: RoutePaymentComponents;
-  }) {
-    const { routeId, deliveryWaypointId, segments, paymentComponents } =
-      params;
-    const zoneIds = await this.loadZoneIdsByName();
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.waypointToZone.deleteMany({
-        where: { waypointId: deliveryWaypointId },
-      });
-
-      if (segments.length > 0) {
-        await tx.waypointToZone.createMany({
-          data: segments.map((segment) => ({
-            waypointId: deliveryWaypointId,
-            zoneId: segment.inside ? zoneIds.inside : zoneIds.outside,
-            distance: Math.round(segment.distanceMeters),
-            path: segment.points as Prisma.InputJsonValue,
-          })),
-        });
-      }
-
-      await tx.route.update({
-        where: { id: routeId },
-        data: {
-          paymentAmount: paymentComponents.totalPrice,
-          paymentComponents,
-          estimatedTime:
-            this.tariffsService.estimatedTimeSeconds(paymentComponents),
-        },
-      });
-    });
+    await this.persistPayment(routeId, paymentComponents);
+    return paymentComponents;
   }
 
   private async persistPayment(
@@ -886,12 +796,12 @@ export class DraftRoutesService {
     );
   }
 
-  private requirePickups(route: DraftRouteRecord): DraftWaypoint[] {
+  private requirePickup(route: DraftRouteRecord): DraftWaypoint {
     const pickups = this.pickupsOf(route);
     if (pickups.length === 0) {
       throw new DraftPickupRequiredError(route.id);
     }
-    return pickups;
+    return pickups[0];
   }
 
   private toDraftWaypoint(waypoint: {
@@ -969,9 +879,11 @@ export class DraftRoutesService {
         id: true,
         customerId: true,
         published: true,
+        courierId: true,
         paymentAmount: true,
         estimatedTime: true,
         paymentComponents: true,
+        paymentTransactionId: true,
         waypoints: {
           select: {
             id: true,
@@ -1000,7 +912,12 @@ export class DraftRoutesService {
       throw new DraftRouteAlreadyPublishedError(routeId);
     }
 
-    return route;
+    if (route.courierId != null) {
+      throw new DraftRouteHasCourierError(routeId);
+    }
+
+    const { courierId: _courierId, ...editable } = route;
+    return editable;
   }
 
   private parsePaymentComponents(
@@ -1010,7 +927,8 @@ export class DraftRoutesService {
       value === null ||
       typeof value !== 'object' ||
       Array.isArray(value) ||
-      !('legs' in value)
+      !('distance' in value) ||
+      !('windows' in value)
     ) {
       return emptyPaymentComponents();
     }

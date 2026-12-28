@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   Courier,
+  CourierCompensationType,
   CourierPresence,
   CourierShift,
   CourierShiftStatus,
@@ -11,7 +12,11 @@ import {
   Role,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { UserAlreadyExistsError, UserNotFoundError } from './users.errors';
+import {
+  CourierProfileRequiredError,
+  UserAlreadyExistsError,
+  UserNotFoundError,
+} from './users.errors';
 
 export type PublicUser = {
   id: number;
@@ -19,6 +24,7 @@ export type PublicUser = {
   role: Role;
   createdAt: Date;
   updatedAt: Date;
+  balance: number;
   courier?: PublicCourier | null;
   customer?: PublicCustomer | null;
 };
@@ -76,10 +82,12 @@ const publicUserSelect = {
   role: true,
   createdAt: true,
   updatedAt: true,
+  balance: true,
   courier: {
     select: {
       id: true,
       title: true,
+      compensationType: true,
       courierPresence: {
         select: courierPresenceSelect,
       },
@@ -167,6 +175,31 @@ export class UsersService {
     return this.getByUserIdAndRole(userId, Role.COURIER);
   }
 
+  async updateCourierCompensationType(
+    userId: number,
+    compensationType: CourierCompensationType,
+  ): Promise<PublicUser> {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, role: Role.COURIER },
+      select: { id: true, courier: { select: { id: true } } },
+    });
+
+    if (!user) {
+      throw new UserNotFoundError(userId);
+    }
+
+    if (!user.courier) {
+      throw new CourierProfileRequiredError();
+    }
+
+    await this.prisma.courier.update({
+      where: { id: user.courier.id },
+      data: { compensationType },
+    });
+
+    return this.getCourierByUserId(userId);
+  }
+
   async getCustomerByUserId(userId: number): Promise<PublicUser> {
     return this.getByUserIdAndRole(userId, Role.CUSTOMER);
   }
@@ -189,6 +222,7 @@ export class UsersService {
       role: user.role,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
+      balance: user.balance,
       ...(user.courier ? { courier: this.toPublicCourier(user.courier) } : {}),
       ...(user.customer
         ? { customer: this.toPublicCustomer(user.customer) }

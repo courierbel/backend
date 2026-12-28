@@ -18,10 +18,13 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Role } from '../generated/prisma/client';
 import type { PublicUser } from '../users/users.service';
 import { AssignCourierDto } from './dto/assign-courier.dto';
+import { ListCompleteRoutesQueryDto } from './dto/list-complete-routes-query.dto';
 import { MarkWaypointArrivalDto } from './dto/mark-waypoint-arrival.dto';
 import { SearchRoutesQueryDto } from './dto/search-routes-query.dto';
 import {
+  CourierMustBeOnlineError,
   CourierProfileRequiredError,
+  PickupRequiredBeforeArrivalError,
   PublicWaypointLinkNotFoundError,
   RouteAlreadyAssignedError,
   RouteCourierNotFoundError,
@@ -119,6 +122,12 @@ export class RoutesController {
     }
   }
 
+  @Roles(Role.ADMIN, Role.MODERATOR)
+  @Get('all/complete')
+  getAllCompleteForStaff(@Query() query: ListCompleteRoutesQueryDto) {
+    return this.routesService.getAllCompleteForStaff(query);
+  }
+
   @Roles(Role.ADMIN)
   @Get('all/:id')
   getForAdmin(@Param('id') id: string) {
@@ -141,11 +150,13 @@ export class RoutesController {
   @Get('complete')
   async getCompleteForCustomer(
     @CurrentUser() user: PublicUser,
-    @Query() query: SearchRoutesQueryDto,
+    @Query() query: ListCompleteRoutesQueryDto,
   ) {
+    const { customerId: _customerId, courierId: _courierId, ...mineQuery } =
+      query;
     return await this.routesService.getCompleteForCustomer(
       user.customer!.id,
-      query,
+      mineQuery,
     );
   }
 
@@ -307,6 +318,14 @@ export class RoutesController {
 
     if (error instanceof RouteNotAssignedToCourierError) {
       throw new ForbiddenException('Маршрут не назначен этому курьеру');
+    }
+
+    if (error instanceof CourierMustBeOnlineError) {
+      throw new BadRequestException('Выйдите на линию, чтобы выполнить действие');
+    }
+
+    if (error instanceof PickupRequiredBeforeArrivalError) {
+      throw new BadRequestException('Сначала необходимо забрать посылку');
     }
 
     throw error;

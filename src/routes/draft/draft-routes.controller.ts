@@ -15,6 +15,7 @@ import {
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { Role } from '../../generated/prisma/client';
+import { InsufficientBalanceError } from '../../transactions/transactions.errors';
 import type { PublicUser } from '../../users/users.service';
 import {
   CustomerProfileRequiredError,
@@ -22,8 +23,10 @@ import {
   DraftDeliveryWaypointRequiredError,
   DraftNotReadyToPublishError,
   DraftNothingToUndoError,
+  DraftPickupAlreadyExistsError,
   DraftPickupRequiredError,
   DraftRouteAlreadyPublishedError,
+  DraftRouteHasCourierError,
   DraftRouteNotFoundError,
   DraftRouteNotPublishedError,
   DraftWaypointNotFoundError,
@@ -88,19 +91,6 @@ export class DraftRoutesController {
   ) {
     try {
       return await this.draftRoutesService.addDelivery(routeId, user, dto);
-    } catch (error) {
-      this.rethrowAsHttp(error);
-    }
-  }
-
-  @Roles(Role.CUSTOMER)
-  @Post(':routeId/undo-delivery')
-  async undoLastDelivery(
-    @Param('routeId', ParseIntPipe) routeId: number,
-    @CurrentUser() user: PublicUser,
-  ) {
-    try {
-      return await this.draftRoutesService.undoLastDelivery(routeId, user);
     } catch (error) {
       this.rethrowAsHttp(error);
     }
@@ -217,12 +207,22 @@ export class DraftRoutesController {
       throw new ConflictException('Маршрут уже опубликован');
     }
 
+    if (error instanceof DraftRouteHasCourierError) {
+      throw new ConflictException(
+        'Нельзя редактировать маршрут: уже назначен курьер',
+      );
+    }
+
     if (error instanceof DraftRouteNotPublishedError) {
       throw new ConflictException('Маршрут ещё не опубликован');
     }
 
     if (error instanceof DraftPickupRequiredError) {
       throw new BadRequestException('Сначала нужно добавить PICKUP-точку');
+    }
+
+    if (error instanceof DraftPickupAlreadyExistsError) {
+      throw new BadRequestException('На черновике уже есть PICKUP-точка');
     }
 
     if (error instanceof DraftNotReadyToPublishError) {
@@ -233,7 +233,7 @@ export class DraftRoutesController {
 
     if (error instanceof DraftCannotDeleteLastPickupError) {
       throw new BadRequestException(
-        'Нельзя удалить последний PICKUP, пока есть DELIVERY',
+        'Нельзя удалить PICKUP, пока есть DELIVERY',
       );
     }
 
@@ -245,6 +245,10 @@ export class DraftRoutesController {
       throw new BadRequestException(
         'Редактирование items доступно только для DELIVERY',
       );
+    }
+
+    if (error instanceof InsufficientBalanceError) {
+      throw new BadRequestException('Недостаточно средств');
     }
 
     throw error;

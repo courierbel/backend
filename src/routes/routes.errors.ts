@@ -30,6 +30,12 @@ export class DraftRouteAlreadyPublishedError extends DomainError {
   }
 }
 
+export class DraftRouteHasCourierError extends DomainError {
+  constructor(routeId: number) {
+    super(`Cannot edit route ${routeId}: courier already assigned`);
+  }
+}
+
 export class DraftRouteNotPublishedError extends DomainError {
   constructor(routeId: number) {
     super(`Route is not published: ${routeId}`);
@@ -39,6 +45,12 @@ export class DraftRouteNotPublishedError extends DomainError {
 export class DraftPickupRequiredError extends DomainError {
   constructor(routeId: number) {
     super(`Pickup waypoint is required before adding deliveries: ${routeId}`);
+  }
+}
+
+export class DraftPickupAlreadyExistsError extends DomainError {
+  constructor(routeId: number) {
+    super(`Draft route already has a PICKUP waypoint: ${routeId}`);
   }
 }
 
@@ -123,6 +135,20 @@ export class RouteWaypointNotFoundError extends DomainError {
 export class RouteNotAssignedToCourierError extends DomainError {
   constructor(routeId: number) {
     super(`Route ${routeId} is not assigned to the current courier`);
+  }
+}
+
+export class CourierMustBeOnlineError extends DomainError {
+  constructor() {
+    super('Courier must be ONLINE to perform this action');
+  }
+}
+
+export class PickupRequiredBeforeArrivalError extends DomainError {
+  constructor(routeId: number) {
+    super(
+      `All PICKUP waypoints must be visited before marking other stops on route ${routeId}`,
+    );
   }
 }
 

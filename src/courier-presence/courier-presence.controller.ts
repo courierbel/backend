@@ -10,6 +10,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -21,6 +22,10 @@ import {
   CourierProfileRequiredError,
 } from './courier-presence.errors';
 import { CourierPresenceService } from './courier-presence.service';
+import {
+  hasOwnShiftsListQuery,
+  ListOwnShiftsQueryDto,
+} from './dto/list-own-shifts-query.dto';
 import { UpdateShiftStatusDto } from './dto/update-shift-status.dto';
 import { UpdateViehicleTypeDto } from './dto/update-viehicle-type.dto';
 
@@ -96,9 +101,19 @@ export class CourierPresenceController {
 
   @Roles(Role.COURIER)
   @Get('me/shifts')
-  async getOwnShifts(@CurrentUser() user: PublicUser) {
+  async getOwnShifts(
+    @CurrentUser() user: PublicUser,
+    @Query() query: ListOwnShiftsQueryDto,
+  ) {
     try {
-      return await this.courierPresenceService.getOwnShifts(user.courier?.id);
+      if (!hasOwnShiftsListQuery(query)) {
+        return await this.courierPresenceService.getOwnShifts(user.courier?.id);
+      }
+
+      return await this.courierPresenceService.getOwnShiftsPaginated(
+        user.courier?.id,
+        query,
+      );
     } catch (error) {
       this.rethrowAsHttp(error);
     }

@@ -31,14 +31,29 @@ export const routeInclude = {
     },
   },
   courier: true,
+  rewardTransaction: {
+    select: {
+      id: true,
+      amount: true,
+    },
+  },
 } as const satisfies Prisma.RouteInclude;
 
 export type RouteRecord = Prisma.RouteGetPayload<{
   include: typeof routeInclude;
 }>;
 
-export type RouteResponse = Omit<RouteRecord, 'paymentComponents'> & {
+type RouteWaypointRecord = RouteRecord['waypoints'][number];
+type RouteWaypointResponse = Omit<RouteWaypointRecord, 'publicAccessToken'>;
+
+export type RouteResponse = Omit<
+  RouteRecord,
+  'paymentComponents' | 'waypoints' | 'rewardTransaction'
+> & {
   paymentComponents: RoutePaymentComponents | null;
+  waypoints: RouteWaypointResponse[];
+  /** Вознаграждение курьера в копейках: выплаченное или рассчитанное. */
+  courierRewardAmount: number | null;
 };
 
 /** Include для публичного трекинга (без customer / payment). */

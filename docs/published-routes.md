@@ -268,6 +268,8 @@ type RouteResponse = {
   id: number;
   paymentAmount: number; // копейки
   paymentComponents: RoutePaymentComponents | null;
+  courierRewardAmount: number | null; // копейки; выплата или расчёт
+  rewardTransactionId: number | null;
   estimatedTime: number; // секунды
   published: boolean;
   customerId: number;
@@ -304,7 +306,7 @@ type RouteResponse = {
 };
 ```
 
-`paymentComponents.legs` — ключи `` `${pickupWaypointId}-${deliveryWaypointId}` ``. Подробнее в draft-доке.
+`paymentComponents` — `distance` (весь маршрут) + `windows[deliveryId]`. Подробнее в draft-доке.
 
 ---
 

@@ -5,173 +5,142 @@ import {
   OUTSIDE_ZONE_PER_KM_KOPECKS,
 } from './tariffs.constants';
 
-export type DeliveryLegPricingInput = {
-  pickupWaypointId: number;
-  deliveryWaypointId: number;
-  arrivalStart?: Date | null;
-  arrivalEnd?: Date | null;
-  outsideMeters: number;
-  /** Оценка времени ноги в секундах. */
-  duration?: number;
-};
-
-/** Разбивка цены по ноге PICKUP → DELIVERY (в копейках). */
-export type RoutePaymentLegComponent = {
-  pickupWaypointId: number;
+export type RoutePaymentWindowComponent = {
   deliveryWaypointId: number;
   windowPrice: number;
   windowMinutes: number | null;
+};
+
+export type RoutePaymentDistanceComponent = {
   outsideExitFee: number;
   outsideKm: number;
   outsideKmPrice: number;
   outsideMeters: number;
+  /** Суммарное время цепочки в секундах. */
   duration: number;
-  totalPrice: number;
 };
 
-/** Структура `Route.paymentComponents`. Ключ ноги: `${pickupId}-${deliveryId}`. */
+/** Структура `Route.paymentComponents`. */
 export type RoutePaymentComponents = {
   totalPrice: number;
-  legs: Record<string, RoutePaymentLegComponent>;
+  distance: RoutePaymentDistanceComponent;
+  /** Ключ: String(deliveryWaypointId). */
+  windows: Record<string, RoutePaymentWindowComponent>;
 };
 
-export function routePaymentLegKey(
-  pickupWaypointId: number,
-  deliveryWaypointId: number,
-): string {
-  return `${pickupWaypointId}-${deliveryWaypointId}`;
+export function routePaymentWindowKey(deliveryWaypointId: number): string {
+  return String(deliveryWaypointId);
+}
+
+export function emptyDistanceComponent(): RoutePaymentDistanceComponent {
+  return {
+    outsideExitFee: 0,
+    outsideKm: 0,
+    outsideKmPrice: 0,
+    outsideMeters: 0,
+    duration: 0,
+  };
 }
 
 export function emptyPaymentComponents(): RoutePaymentComponents {
-  return { totalPrice: 0, legs: {} };
+  return {
+    totalPrice: 0,
+    distance: emptyDistanceComponent(),
+    windows: {},
+  };
 }
 
 @Injectable()
 export class TariffsService {
-  calculateDeliveryPrice(
-    legs: DeliveryLegPricingInput[],
-  ): RoutePaymentComponents {
-    const components = emptyPaymentComponents();
-
-    for (const leg of legs) {
-      const priced = this.calculateLegPrice(leg);
-      components.legs[
-        routePaymentLegKey(leg.pickupWaypointId, leg.deliveryWaypointId)
-      ] = priced;
-    }
-
-    return this.withTotal(components);
-  }
-
-  calculateLegPrice(leg: DeliveryLegPricingInput): RoutePaymentLegComponent {
-    const windowMinutes = this.getWindowMinutes(
-      leg.arrivalStart,
-      leg.arrivalEnd,
-    );
-    const windowPrice = this.getWindowPrice(windowMinutes);
-
-    const outsideMeters = Math.max(0, leg.outsideMeters);
+  calculateDistancePrice(params: {
+    outsideMeters: number;
+    duration: number;
+  }): RoutePaymentDistanceComponent {
+    const outsideMeters = Math.max(0, params.outsideMeters);
     const leavesZoneA = outsideMeters > 0;
     const outsideKm = leavesZoneA ? Math.ceil(outsideMeters / 1000) : 0;
     const outsideExitFee = leavesZoneA ? OUTSIDE_ZONE_EXIT_FEE_KOPECKS : 0;
     const outsideKmPrice = outsideKm * OUTSIDE_ZONE_PER_KM_KOPECKS;
 
     return {
-      pickupWaypointId: leg.pickupWaypointId,
-      deliveryWaypointId: leg.deliveryWaypointId,
-      windowPrice,
-      windowMinutes,
       outsideExitFee,
       outsideKm,
       outsideKmPrice,
       outsideMeters,
-      duration: leg.duration ?? 0,
-      totalPrice: windowPrice + outsideExitFee + outsideKmPrice,
+      duration: Math.max(0, params.duration),
     };
   }
 
-  upsertLeg(
+  calculateWindowPrice(params: {
+    deliveryWaypointId: number;
+    arrivalStart?: Date | null;
+    arrivalEnd?: Date | null;
+  }): RoutePaymentWindowComponent {
+    const windowMinutes = this.getWindowMinutes(
+      params.arrivalStart,
+      params.arrivalEnd,
+    );
+
+    return {
+      deliveryWaypointId: params.deliveryWaypointId,
+      windowPrice: this.getWindowPrice(windowMinutes),
+      windowMinutes,
+    };
+  }
+
+  upsertWindow(
     components: RoutePaymentComponents | null | undefined,
-    leg: RoutePaymentLegComponent,
+    window: RoutePaymentWindowComponent,
   ): RoutePaymentComponents {
     const next: RoutePaymentComponents = {
       totalPrice: 0,
-      legs: { ...(components?.legs ?? {}) },
+      distance: components?.distance ?? emptyDistanceComponent(),
+      windows: { ...(components?.windows ?? {}) },
     };
-    next.legs[
-      routePaymentLegKey(leg.pickupWaypointId, leg.deliveryWaypointId)
-    ] = leg;
+    next.windows[routePaymentWindowKey(window.deliveryWaypointId)] = window;
     return this.withTotal(next);
   }
 
-  replaceLegs(
+  setDistance(
     components: RoutePaymentComponents | null | undefined,
-    legs: RoutePaymentLegComponent[],
+    distance: RoutePaymentDistanceComponent,
   ): RoutePaymentComponents {
-    const next: RoutePaymentComponents = {
+    return this.withTotal({
       totalPrice: 0,
-      legs: { ...(components?.legs ?? {}) },
-    };
-
-    for (const leg of legs) {
-      next.legs[
-        routePaymentLegKey(leg.pickupWaypointId, leg.deliveryWaypointId)
-      ] = leg;
-    }
-
-    return this.withTotal(next);
+      distance,
+      windows: { ...(components?.windows ?? {}) },
+    });
   }
 
-  removeLegsByDeliveryWaypointId(
+  removeWindowByDeliveryWaypointId(
     components: RoutePaymentComponents | null | undefined,
     deliveryWaypointId: number,
   ): RoutePaymentComponents {
     const next: RoutePaymentComponents = {
       totalPrice: 0,
-      legs: { ...(components?.legs ?? {}) },
+      distance: components?.distance ?? emptyDistanceComponent(),
+      windows: { ...(components?.windows ?? {}) },
     };
-
-    for (const [key, leg] of Object.entries(next.legs)) {
-      if (leg.deliveryWaypointId === deliveryWaypointId) {
-        delete next.legs[key];
-      }
-    }
-
-    return this.withTotal(next);
-  }
-
-  removeLegsByPickupWaypointId(
-    components: RoutePaymentComponents | null | undefined,
-    pickupWaypointId: number,
-  ): RoutePaymentComponents {
-    const next: RoutePaymentComponents = {
-      totalPrice: 0,
-      legs: { ...(components?.legs ?? {}) },
-    };
-
-    for (const [key, leg] of Object.entries(next.legs)) {
-      if (leg.pickupWaypointId === pickupWaypointId) {
-        delete next.legs[key];
-      }
-    }
-
+    delete next.windows[routePaymentWindowKey(deliveryWaypointId)];
     return this.withTotal(next);
   }
 
   withTotal(components: RoutePaymentComponents): RoutePaymentComponents {
-    const totalPrice = Object.values(components.legs).reduce(
-      (sum, leg) => sum + leg.totalPrice,
+    const windowsTotal = Object.values(components.windows).reduce(
+      (sum, window) => sum + window.windowPrice,
       0,
     );
+    const distanceTotal =
+      components.distance.outsideExitFee + components.distance.outsideKmPrice;
 
-    return { ...components, totalPrice };
+    return {
+      ...components,
+      totalPrice: windowsTotal + distanceTotal,
+    };
   }
 
   estimatedTimeSeconds(components: RoutePaymentComponents): number {
-    return Object.values(components.legs).reduce(
-      (sum, leg) => sum + leg.duration,
-      0,
-    );
+    return components.distance.duration;
   }
 
   private getWindowMinutes(

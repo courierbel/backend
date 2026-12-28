@@ -91,9 +91,23 @@ GET /routes/completed
 
 `courierId = текущий курьер`, есть waypoints, и **ни у одного** waypoint `actualArrivalTime` не `null`.
 
+Ответ — **пагинированный** объект:
+
+```json
+{
+  "items": [ /* RouteResponse[] */ ],
+  "total": 0,
+  "page": 1,
+  "limit": 1000,
+  "totalPages": 0
+}
+```
+
+`page` / `limit` — из query (по умолчанию `page=1`, `limit=1000`).
+
 Можно сузить по окну смены через `courierShiftStartFrom` / `courierShiftStartTo` (см. выше).
 
-**200** — массив `RouteResponse[]` (shape — в [`published-routes.md`](./published-routes.md#ответ-routeresponse-кратко)).
+Shape элемента — в [`published-routes.md`](./published-routes.md#ответ-routeresponse-кратко). В курьерских ответах у waypoints **нет** `publicAccessToken`.
 
 ---
 
@@ -123,7 +137,7 @@ GET /routes/courier/:id
 POST /routes/:id/claim
 ```
 
-Body: нет. Курьер берётся из JWT (`user.courier.id`).
+Body: нет. Курьер берётся из JWT (`user.courier.id`). Требуется `shiftStatus = ONLINE`.
 
 | Состояние маршрута | Результат |
 | --- | --- |
@@ -137,7 +151,7 @@ Body: нет. Курьер берётся из JWT (`user.courier.id`).
 
 | HTTP | Когда |
 | --- | --- |
-| 400 | Маршрут не опубликован |
+| 400 | Маршрут не опубликован / курьер не ONLINE |
 | 403 | Нет профиля курьера |
 | 404 | Маршрут не найден |
 | 409 | Уже назначен другому курьеру |
@@ -152,17 +166,17 @@ POST /routes/:routeId/waypoints/:waypointId/arrival
 
 Body: нет. Сервер всегда пишет текущее время. Ручной `actualArrivalTime` курьеру недоступен (это делает ADMIN — см. published-routes).
 
-Условия: published, маршрут назначен **этому** курьеру, waypoint принадлежит маршруту.
+Условия: published, курьер `ONLINE`, маршрут назначен **этому** курьеру, waypoint принадлежит маршруту. Для DELIVERY/RETURN все PICKUP должны быть уже посещены.
 
 **200** — полный `RouteResponse`.
 
 | HTTP | Когда |
 | --- | --- |
-| 400 | Маршрут не опубликован |
+| 400 | Маршрут не опубликован / курьер не ONLINE / сначала нужен PICKUP |
 | 403 | Нет профиля курьера / маршрут не ваш |
 | 404 | Маршрут или waypoint не найден |
 
-После заполнения `actualArrivalTime` у всех waypoints маршрут попадает в `GET /routes/completed`.
+После заполнения `actualArrivalTime` у всех waypoints маршрут попадает в `GET /routes/completed`. В этот момент курьеру один раз начисляется вознаграждение (`REWARD`) и транзакция привязывается к маршруту (`rewardTransactionId`).
 
 ---
 
@@ -194,13 +208,14 @@ const mine = await api.get(`/routes/courier/${routeId}`);
 // 4. Прибытие на точку
 await api.post(`/routes/${routeId}/waypoints/${waypointId}/arrival`);
 
-// 5. Выполненные за текущую смену
-const completed = await api.get('/routes/completed', {
+// 5. Выполненные за текущую смену (пагинированный ответ)
+const { data: completedPage } = await api.get('/routes/completed', {
   params: {
     courierShiftStartFrom: lastShift.startAt,
     courierShiftStartTo: lastShift.endAt ?? new Date().toISOString(),
   },
 });
+const completed = completedPage.items;
 ```
 
 Отправка GPS во время рейса: `POST /courier-tracking/me/location` — [`courier-tracking.md`](./courier-tracking.md).

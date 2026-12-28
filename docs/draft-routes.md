@@ -20,7 +20,7 @@ Content-Type: application/json
 1. POST   /routes/draft                                         → { id: routeId }
 2. GET    /routes/draft/:routeId                                → RouteResponse (черновик)
 3. POST   /routes/draft/:routeId/pickup                         → DraftMutationResult
-   (можно несколько PICKUP)
+   (ровно один PICKUP)
 4. POST   /routes/draft/:routeId/delivery                       → DraftMutationResult
    (повторять для каждой точки доставки)
 5. PATCH  /routes/draft/:routeId/waypoints/:id                  → правки полей вейпоинта
@@ -33,13 +33,12 @@ Content-Type: application/json
 
 Правила:
 
-- Можно несколько **PICKUP** и несколько **DELIVERY**.
-- DELIVERY можно добавлять только если есть хотя бы один PICKUP.
-- Каждая посылка при создании DELIVERY линкуется к DELIVERY-вейпоинту и ко **всем** существующим PICKUP.
-- Новый PICKUP после доставок линкуется ко всем уже созданным посылкам и пересчитывает ноги.
+- Ровно один **PICKUP**; несколько **DELIVERY**.
+- DELIVERY можно добавлять только если есть PICKUP.
+- Геометрия и время считаются по цепочке: `PICKUP → DELIVERY₁ → … → DELIVERYₙ` (порядок = `id`).
+- Окно доставки тарифицируется **на каждую DELIVERY**; outside/duration — **один раз на весь маршрут**.
 - Дистанция и цена считаются **сразу** при добавлении/изменении координат/окна, а не на publish.
-- Ключ ноги: `` `${pickupWaypointId}-${deliveryWaypointId}` `` — по одной на каждую пару.
-- Publish выставляет `published: true`; для каждой пары PICKUP×DELIVERY должна быть нога в `paymentComponents.legs`.
+- Publish: есть PICKUP, ≥1 DELIVERY, заполнен `paymentComponents.distance`, есть `windows` на каждую DELIVERY.
 - Списки `GET /routes/incomplete` / `complete` / `GET /routes/all` — только **опубликованные**. Черновик читать через `GET /routes/draft/:routeId`.
 
 ---
@@ -82,30 +81,30 @@ export type CreateDraftDeliveryBody = DraftWaypointFields & {
 /** PATCH: хотя бы одно поле обязательно. */
 export type UpdateDraftWaypointBody = Partial<DraftWaypointFields>;
 
-/** Ключ ноги: `${pickupWaypointId}-${deliveryWaypointId}` */
-export type RoutePaymentLegKey = `${number}-${number}`;
-
-export type RoutePaymentLegComponent = {
-  pickupWaypointId: number;
+export type RoutePaymentWindowComponent = {
   deliveryWaypointId: number;
   /** Цена окна доставки, копейки */
   windowPrice: number;
   /** Длина окна в минутах; null если окно не задано */
   windowMinutes: number | null;
-  /** +5 BYN за выезд в Outside, копейки */
+};
+
+export type RoutePaymentDistanceComponent = {
+  /** +5 BYN за выезд в Outside (один раз на маршрут), копейки */
   outsideExitFee: number;
   outsideKm: number;
   /** 1 BYN × outsideKm, копейки */
   outsideKmPrice: number;
   outsideMeters: number;
-  /** Оценка времени ноги, секунды */
+  /** Суммарное время цепочки, секунды */
   duration: number;
-  totalPrice: number;
 };
 
 export type RoutePaymentComponents = {
   totalPrice: number;
-  legs: Record<string, RoutePaymentLegComponent>;
+  distance: RoutePaymentDistanceComponent;
+  /** Ключ: String(deliveryWaypointId) */
+  windows: Record<string, RoutePaymentWindowComponent>;
 };
 
 export type DraftIdResponse = {
@@ -115,7 +114,7 @@ export type DraftIdResponse = {
 export type DraftMutationResponse = {
   id: number;
   paymentAmount: number;
-  estimatedTime: number; // секунды, сумма duration по legs
+  estimatedTime: number; // секунды = distance.duration
   paymentComponents: RoutePaymentComponents;
   /** Только после POST .../delivery — токен публичной ссылки получателя */
   publicAccessToken?: string;
@@ -180,14 +179,11 @@ export type RouteResponse = {
 };
 ```
 
-Хелпер ключа ноги:
+Хелпер ключа окна:
 
 ```ts
-export function paymentLegKey(
-  pickupWaypointId: number,
-  deliveryWaypointId: number,
-): string {
-  return `${pickupWaypointId}-${deliveryWaypointId}`;
+export function paymentWindowKey(deliveryWaypointId: number): string {
+  return String(deliveryWaypointId);
 }
 ```
 
@@ -208,7 +204,7 @@ Body: нет.
 ```
 
 Сохраните `routeId` в стейте визарда.  
-На этом этапе `paymentComponents = { totalPrice: 0, legs: {} }`.
+На этом этапе `paymentComponents = { totalPrice: 0, distance: {…нули}, windows: {} }`.
 
 | HTTP | Когда |
 | --- | --- |
@@ -237,7 +233,7 @@ GET /routes/draft/:routeId
 POST /routes/draft/:routeId/pickup
 ```
 
-Можно вызывать **несколько раз** — несколько точек забора.
+Ровно **один** PICKUP на черновик. Повторный вызов → **400**.
 
 **Body** (`CreateDraftPickupBody`)
 
@@ -261,14 +257,12 @@ POST /routes/draft/:routeId/pickup
 
 **200** — `DraftMutationResult` (`id` = новый pickup).
 
-Если DELIVERY уже есть: новый PICKUP линкуется ко всем посылкам, считаются ноги и обновляется `paymentComponents`.
-
 | HTTP | Сообщение / когда |
 | --- | --- |
 | 404 | Черновик не найден / чужой |
 | 409 | Маршрут уже опубликован |
 | 403 | Нет профиля клиента |
-| 400 | Ошибка валидации Zod |
+| 400 | Уже есть PICKUP / ошибка валидации Zod |
 
 ---
 
@@ -313,9 +307,9 @@ POST /routes/draft/:routeId/delivery
 
 1. Создаёт `Delivery` + items.
 2. Создаёт waypoint `DELIVERY` с уникальным `publicAccessToken`.
-3. Линкует посылку к DELIVERY и ко **всем** PICKUP.
-4. Считает OSRM-ноги каждый PICKUP → этот DELIVERY, зоны, цену.
-5. Пишет ноги в `paymentComponents.legs["{pickupId}-{deliveryId}"]`.
+3. Линкует посылку к DELIVERY и к единственному PICKUP.
+4. Пересчитывает цепочку `PICKUP → … → DELIVERYₙ` (OSRM, зоны, duration).
+5. Пишет `paymentComponents.distance` (весь маршрут) и `windows["{deliveryId}"]`.
 
 **200** (`DraftMutationResponse` + `publicAccessToken`)
 
@@ -327,18 +321,18 @@ POST /routes/draft/:routeId/delivery
   "publicAccessToken": "AbCdEf...base64url...",
   "paymentComponents": {
     "totalPrice": 2500,
-    "legs": {
-      "100-101": {
-        "pickupWaypointId": 100,
+    "distance": {
+      "outsideExitFee": 500,
+      "outsideKm": 0,
+      "outsideKmPrice": 0,
+      "outsideMeters": 0,
+      "duration": 1320
+    },
+    "windows": {
+      "101": {
         "deliveryWaypointId": 101,
         "windowPrice": 2000,
-        "windowMinutes": 120,
-        "outsideExitFee": 500,
-        "outsideKm": 0,
-        "outsideKmPrice": 0,
-        "outsideMeters": 0,
-        "duration": 1320,
-        "totalPrice": 2500
+        "windowMinutes": 120
       }
     }
   }
@@ -397,15 +391,13 @@ DELETE /routes/draft/:routeId/waypoints/:waypointId
 ### DELIVERY
 
 - Удаляет waypoint, связанный `Delivery` (+ items), линки на PICKUP.
-- Удаляет все ноги `*-{deliveryId}` из `paymentComponents`.
-- Зоны waypoint удаляются каскадом.
+- Удаляет `windows[deliveryId]` и пересчитывает цепочку оставшихся DELIVERY.
+- Зоны waypoint удаляются.
 
 ### PICKUP
 
 - Удаляет waypoint и линки.
-- Удаляет все ноги `{pickupId}-*` .
-- Пересобирает зоны оставшихся пар PICKUP→DELIVERY.
-- **Нельзя** удалить последний PICKUP, если на черновике ещё есть DELIVERY → **400**.
+- **Нельзя** удалить PICKUP, если на черновике ещё есть DELIVERY → **400**.
 
 **200** — `DraftMutationResult` (`id` = удалённый waypointId).
 
@@ -458,12 +450,11 @@ PATCH /routes/draft/:routeId/waypoints/:waypointId
 
 | Тип | Изменили | Действие сервера |
 | --- | --- | --- |
-| **DELIVERY** | `latitude` / `longitude` | Дистанция + цена + зоны для **всех** ног `*-deliveryId` |
-| **DELIVERY** | `arrivalStart` / `arrivalEnd` | Только цена всех ног на этот DELIVERY |
+| **DELIVERY** | `latitude` / `longitude` | Полный пересчёт цепочки + зоны + `distance` + все `windows` |
+| **DELIVERY** | `arrivalStart` / `arrivalEnd` | Только `windows[deliveryId]` |
 | **DELIVERY** | адрес, phone, entrance, … | Только запись в БД |
-| **PICKUP** | `latitude` / `longitude` | Все ноги этого PICKUP → каждый DELIVERY + пересборка зон |
-| **PICKUP** | окно | Пересчёт цен ног этого PICKUP |
-| **PICKUP** | прочие поля | Без пересчёта |
+| **PICKUP** | `latitude` / `longitude` | Полный пересчёт цепочки + зоны + `distance` |
+| **PICKUP** | окно / прочие поля | Без пересчёта дистанции |
 
 Если в одном PATCH и координаты, и окно — приоритет у координат (полный пересчёт).
 
@@ -487,9 +478,10 @@ Body: нет.
 
 Условия успеха:
 
-- есть ≥ 1 PICKUP;
+- ровно 1 PICKUP;
 - есть ≥ 1 DELIVERY;
-- для **каждой** пары PICKUP×DELIVERY есть запись в `paymentComponents.legs["{pickupId}-{deliveryId}"]`.
+- `paymentComponents.distance.duration > 0`;
+- для **каждой** DELIVERY есть запись в `paymentComponents.windows["{deliveryId}"]`.
 
 **200** — полный `RouteResponse` с `published: true`, waypoints, deliveries, `waypointToZones`, customer, courier.
 
@@ -498,7 +490,7 @@ Body: нет.
 
 | HTTP | Когда |
 | --- | --- |
-| 400 | Нет PICKUP/DELIVERY или нет рассчитанных ног |
+| 400 | Нет PICKUP/DELIVERY или нет рассчитанных distance/windows |
 | 404 | Черновик не найден |
 | 409 | Уже опубликован |
 
@@ -536,13 +528,12 @@ Body: нет.
 | 1:00 – 1:59 | 25 BYN (2500) |
 | ≤ 59 мин или окно не задано | 30 BYN (3000) |
 
-### Outside (нога PICKUP → DELIVERY выходит из зоны A)
+### Outside (вся цепочка маршрута выходит из зоны A)
 
-- +5 BYN (`outsideExitFee`) за факт выезда;
-- +1 BYN за каждый `ceil(outsideMeters / 1000)` км.
+- +5 BYN (`outsideExitFee`) за факт выезда — **один раз на маршрут**;
+- +1 BYN за каждый `ceil(outsideMeters / 1000)` км по сумме цепочки.
 
-`totalPrice` ноги = `windowPrice + outsideExitFee + outsideKmPrice`.  
-`paymentComponents.totalPrice` = сумма по всем `legs`.
+`paymentComponents.totalPrice` = `distance.outsideExitFee + distance.outsideKmPrice + sum(windows.windowPrice)`.
 
 ---
 
@@ -551,7 +542,7 @@ Body: нет.
 ```ts
 type DraftWizardState = {
   routeId: number | null;
-  pickupWaypointIds: number[];
+  pickupWaypointId: number | null;
   deliveryWaypointIds: number[];
   paymentAmount: number;
   estimatedTime: number;
@@ -585,11 +576,11 @@ await api.delete(`/routes/draft/${routeId}/waypoints/${delivery.id}`);
 const publishedRoute = await api.post(`/routes/draft/${routeId}/publish`);
 ```
 
-Показывать цену ноги:
+Показывать окно и дистанцию:
 
 ```ts
-const key = paymentLegKey(pickupWaypointId, deliveryWaypointId);
-const leg = paymentComponents.legs[key];
+const window = paymentComponents.windows[paymentWindowKey(deliveryWaypointId)];
+const distance = paymentComponents.distance;
 ```
 
 ---

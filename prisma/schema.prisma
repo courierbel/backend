@@ -23,16 +23,52 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   role      Role     @default(GUEST)
+  balance   Int      @default(0)
 
-  courier  Courier?
-  customer Customer?
+  courier      Courier?
+  customer     Customer?
+  transactions Transaction[]
 
   @@map("users")
 }
 
+enum TransactionType {
+  PAYMENT
+  FREEZE
+  DEPOSIT
+  WITHDRAWAL
+  PENALTY
+  REWARD
+}
+
+model Transaction {
+  id            Int             @id @default(autoincrement())
+  type          TransactionType
+  amount        Int
+  balanceBefore Int
+  balanceAfter  Int
+  description   String
+  createdAt     DateTime        @default(now())
+
+  userId Int
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  paidRoute     Route? @relation("RoutePayment")
+  rewardedRoute Route? @relation("RouteReward")
+
+  @@index([userId])
+  @@map("transactions")
+}
+
+enum CourierCompensationType {
+  PERCENT
+  SALARY
+}
+
 model Courier {
-  id    Int     @id @default(autoincrement())
-  title String?
+  id               Int                     @id @default(autoincrement())
+  title            String?
+  compensationType CourierCompensationType @default(PERCENT)
 
   userId Int  @unique
   user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -145,6 +181,12 @@ model Route {
   customer          Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   courierId         Int?
   courier           Courier? @relation(fields: [courierId], references: [id], onDelete: SetNull)
+
+  paymentTransactionId Int?         @unique
+  paymentTransaction   Transaction? @relation("RoutePayment", fields: [paymentTransactionId], references: [id], onDelete: SetNull)
+
+  rewardTransactionId Int?         @unique
+  rewardTransaction   Transaction? @relation("RouteReward", fields: [rewardTransactionId], references: [id], onDelete: SetNull)
 
   published Boolean  @default(false)
 

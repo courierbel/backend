@@ -157,6 +157,8 @@ Authorization: Bearer <courier_token>
 
 История смен текущего курьера из `courier_shifts`, сортировка по `startAt` **desc** (последняя сверху).
 
+Без query-параметров ответ остаётся массивом — для клиентов, которые ещё не используют пагинацию.
+
 ```http
 GET /courier-presence/me/shifts
 Authorization: Bearer <courier_token>
@@ -181,13 +183,65 @@ Authorization: Bearer <courier_token>
 ]
 ```
 
+Если передан хотя бы один из `page`, `limit`, `from`, `to`, ответ пагинированный.
+
+```http
+GET /courier-presence/me/shifts?page=1&limit=20&from=2026-10-01T00:00:00.000Z&to=2026-10-31T23:59:59.999Z
+Authorization: Bearer <courier_token>
+```
+
+| Query | Описание |
+| --- | --- |
+| `page` | Страница закрытых смен, default `1` |
+| `limit` | Размер страницы, default `20`, max `100` |
+| `from` | Начало диапазона (ISO datetime). Смена попадает в выборку, если пересекается с `[from, to]` |
+| `to` | Конец диапазона (ISO datetime), `to >= from` |
+
+Пересечение: `startAt <= to` и (`endAt` is null или `endAt >= from`).
+
+**200** — пагинированный ответ
+
+```json
+{
+  "currentShift": {
+    "id": 12,
+    "courierId": 3,
+    "startAt": "2026-10-05T08:00:00.000Z",
+    "endAt": null,
+    "routesCount": 3,
+    "incomeKopecks": 1500
+  },
+  "items": [
+    {
+      "id": 11,
+      "courierId": 3,
+      "startAt": "2026-10-04T09:15:00.000Z",
+      "endAt": "2026-10-04T18:40:00.000Z",
+      "routesCount": 5,
+      "incomeKopecks": 4200
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "limit": 20,
+  "totalPages": 1
+}
+```
+
+- `currentShift` — открытая смена (`endAt = null`), если она пересекается с фильтром дат; иначе `null`.
+- `items` — только закрытые смены текущей страницы.
+- `total` / `totalPages` считаются по закрытым сменам.
+- `incomeKopecks` — сумма вознаграждения курьера по завершённым заказам смены (те же правила, что `GET /routes/completed` с `courierShiftStartFrom` / `To`).
+- `routesCount` — число завершённых заказов; для текущей смены плюс заказы в работе.
+
 | HTTP | Когда |
 | --- | --- |
+| 400 | Невалидный query (`to < from`, `limit > 100`) |
 | 403 | Нет профиля курьера |
 | 404 | Курьер не найден |
 
 `endAt: null` — смена ещё открыта (курьер `ONLINE` / `BREAK`).  
-Удобно брать `items[0]` как текущую/последнюю смену для фильтра `courierShiftStartFrom` / `To` на `GET /routes/completed`.
+Удобно брать текущую/последнюю смену для фильтра `courierShiftStartFrom` / `To` на `GET /routes/completed`.
 
 ---
 

@@ -1,10 +1,17 @@
 import { Injectable } from '@nestjs/common';
+import { CourierRewardService } from '../courier-reward/courier-reward.service';
 import { CourierTrackingService } from '../courier-tracking/courier-tracking.service';
 import type { CourierLocationPoint } from '../courier-tracking/courier-tracking.types';
-import { Prisma, WaypointType } from '../generated/prisma/client';
+import {
+  CourierCompensationType,
+  CourierShiftStatus,
+  Prisma,
+  WaypointType,
+} from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RoutePaymentComponents } from '../tariffs/tariffs.service';
 import type { PublicUser } from '../users/users.service';
+import { ListCompleteRoutesQueryDto } from './dto/list-complete-routes-query.dto';
 import { SearchRoutesQueryDto } from './dto/search-routes-query.dto';
 import {
   publicTrackInclude,
@@ -14,7 +21,9 @@ import {
   type RouteResponse,
 } from './routes.constants';
 import {
+  CourierMustBeOnlineError,
   CourierProfileRequiredError,
+  PickupRequiredBeforeArrivalError,
   PublicWaypointLinkNotFoundError,
   RouteAlreadyAssignedError,
   RouteCourierNotFoundError,
@@ -31,11 +40,32 @@ export type PublicCourierLocationResponse = {
   location: CourierLocationPoint | null;
 };
 
+export type PaginatedRoutes = {
+  items: RouteResponse[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+};
+
+type RouteListQueryFilters = {
+  createdFrom?: Date;
+  createdTo?: Date;
+  deliveryArrivalStartFrom?: Date;
+  deliveryArrivalStartTo?: Date;
+  pickupArrivalStartFrom?: Date;
+  pickupArrivalStartTo?: Date;
+  courierShiftStartFrom?: Date;
+  courierShiftStartTo?: Date;
+  searchStr?: string;
+};
+
 @Injectable()
 export class RoutesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly courierTrackingService: CourierTrackingService,
+    private readonly courierRewardService: CourierRewardService,
   ) {}
 
   /**
@@ -60,19 +90,27 @@ export class RoutesService {
    */
   async getCompleteForCustomer(
     customerId: number,
-    query: SearchRoutesQueryDto,
-  ) {
-    return this.findPublishedRoutes(query, {
-      customerId,
-      waypoints: {
-        some: {},
-      },
-      NOT: {
-        waypoints: {
-          some: { actualArrivalTime: null },
-        },
-      },
-    });
+    query: ListCompleteRoutesQueryDto,
+  ): Promise<PaginatedRoutes> {
+    return this.findPublishedRoutesPaginated(
+      query,
+      this.buildCompleteRoutesWhere({ customerId }),
+    );
+  }
+
+  /**
+   * ADMIN/MODERATOR: все завершённые published-маршруты.
+   */
+  async getAllCompleteForStaff(
+    query: ListCompleteRoutesQueryDto,
+  ): Promise<PaginatedRoutes> {
+    return this.findPublishedRoutesPaginated(
+      query,
+      this.buildCompleteRoutesWhere({
+        customerId: query.customerId,
+        courierId: query.courierId,
+      }),
+    );
   }
 
   async getForCustomer(customerId: number, routeId: string) {
@@ -169,7 +207,10 @@ export class RoutesService {
     query: SearchRoutesQueryDto,
   ) {
     await this.ensureCustomerExists(customerId);
-    return this.getCompleteForCustomer(customerId, query);
+    return this.findPublishedRoutes(
+      query,
+      this.buildCompleteRoutesWhere({ customerId }),
+    );
   }
 
   /**
@@ -307,6 +348,7 @@ export class RoutesService {
 
   async claimRoute(routeId: number, user: PublicUser): Promise<RouteResponse> {
     const courierId = this.requireCourierId(user);
+    await this.ensureCourierOnline(courierId);
 
     const route = await this.ensurePublishedRoute(routeId);
 
@@ -335,7 +377,11 @@ export class RoutesService {
   async getAvailableForCourier(user: PublicUser, query: SearchRoutesQueryDto) {
     this.requireCourierId(user);
 
-    return this.findPublishedRoutes(query, { courierId: null });
+    return this.findPublishedRoutes(
+      query,
+      { courierId: null },
+      user.courier?.compensationType,
+    );
   }
 
   /**
@@ -345,32 +391,44 @@ export class RoutesService {
   async getInProgressForCourier(user: PublicUser, query: SearchRoutesQueryDto) {
     const courierId = this.requireCourierId(user);
 
-    return this.findPublishedRoutes(query, {
-      courierId,
-      waypoints: {
-        some: { actualArrivalTime: null },
+    return this.findPublishedRoutes(
+      query,
+      {
+        courierId,
+        waypoints: {
+          some: { actualArrivalTime: null },
+        },
       },
-    });
+      user.courier?.compensationType,
+    );
   }
 
   /**
    * Маршруты текущего курьера, у которых у всех waypoints
    * заполнен `actualArrivalTime`.
+   * Пагинированный ответ (items/total/page/limit/totalPages).
    */
-  async getCompletedForCourier(user: PublicUser, query: SearchRoutesQueryDto) {
+  async getCompletedForCourier(
+    user: PublicUser,
+    query: SearchRoutesQueryDto,
+  ): Promise<PaginatedRoutes> {
     const courierId = this.requireCourierId(user);
 
-    return this.findPublishedRoutes(query, {
-      courierId,
-      waypoints: {
-        some: {},
-      },
-      NOT: {
+    return this.findPublishedRoutesPaginated(
+      query,
+      {
+        courierId,
         waypoints: {
-          some: { actualArrivalTime: null },
+          some: {},
+        },
+        NOT: {
+          waypoints: {
+            some: { actualArrivalTime: null },
+          },
         },
       },
-    });
+      user.courier?.compensationType,
+    );
   }
 
   /**
@@ -396,7 +454,7 @@ export class RoutesService {
       throw new RouteNotFoundError(routeId);
     }
 
-    return this.toRouteResponse(route);
+    return this.toRouteResponse(route, user.courier?.compensationType);
   }
 
   /**
@@ -409,10 +467,35 @@ export class RoutesService {
     user: PublicUser,
   ): Promise<RouteResponse> {
     const courierId = this.requireCourierId(user);
+    await this.ensureCourierOnline(courierId);
     const route = await this.ensurePublishedRoute(routeId);
 
     if (route.courierId !== courierId) {
       throw new RouteNotAssignedToCourierError(routeId);
+    }
+
+    const waypoint = await this.prisma.waypoint.findFirst({
+      where: { id: waypointId, routeId },
+      select: { id: true, waypointType: true },
+    });
+
+    if (!waypoint) {
+      throw new RouteWaypointNotFoundError(routeId, waypointId);
+    }
+
+    if (waypoint.waypointType !== WaypointType.PICKUP) {
+      const pendingPickup = await this.prisma.waypoint.findFirst({
+        where: {
+          routeId,
+          waypointType: WaypointType.PICKUP,
+          actualArrivalTime: null,
+        },
+        select: { id: true },
+      });
+
+      if (pendingPickup) {
+        throw new PickupRequiredBeforeArrivalError(routeId);
+      }
     }
 
     return this.setWaypointArrival(routeId, waypointId, new Date());
@@ -444,9 +527,13 @@ export class RoutesService {
       throw new RouteWaypointNotFoundError(routeId, waypointId);
     }
 
-    await this.prisma.waypoint.update({
-      where: { id: waypointId },
-      data: { actualArrivalTime },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.waypoint.update({
+        where: { id: waypointId },
+        data: { actualArrivalTime },
+      });
+
+      await this.courierRewardService.settleIfRouteCompleted(tx, routeId);
     });
 
     const updated = await this.prisma.route.findUniqueOrThrow({
@@ -457,9 +544,32 @@ export class RoutesService {
     return this.toRouteResponse(updated);
   }
 
+  private buildCompleteRoutesWhere(filters: {
+    customerId?: number;
+    courierId?: number;
+  }): Prisma.RouteWhereInput {
+    return {
+      ...(filters.customerId !== undefined
+        ? { customerId: filters.customerId }
+        : {}),
+      ...(filters.courierId !== undefined
+        ? { courierId: filters.courierId }
+        : {}),
+      waypoints: {
+        some: {},
+      },
+      NOT: {
+        waypoints: {
+          some: { actualArrivalTime: null },
+        },
+      },
+    };
+  }
+
   private async findPublishedRoutes(
     query: SearchRoutesQueryDto,
     extraWhere: Prisma.RouteWhereInput,
+    viewerCompensationType?: CourierCompensationType,
   ) {
     const base = this.buildRouteListWhere(query);
     const where: Prisma.RouteWhereInput = {
@@ -474,7 +584,43 @@ export class RoutesService {
       take: query.limit,
     });
 
-    return routes.map((route) => this.toRouteResponse(route));
+    return routes.map((route) =>
+      this.toRouteResponse(route, viewerCompensationType),
+    );
+  }
+
+  private async findPublishedRoutesPaginated(
+    query: ListCompleteRoutesQueryDto | SearchRoutesQueryDto,
+    extraWhere: Prisma.RouteWhereInput,
+    viewerCompensationType?: CourierCompensationType,
+  ): Promise<PaginatedRoutes> {
+    const page = query.page;
+    const limit = query.limit;
+    const base = this.buildRouteListWhere(query);
+    const where: Prisma.RouteWhereInput = {
+      AND: [base, extraWhere],
+    };
+
+    const [routes, total] = await Promise.all([
+      this.prisma.route.findMany({
+        where,
+        include: routeInclude,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.prisma.route.count({ where }),
+    ]);
+
+    return {
+      items: routes.map((route) =>
+        this.toRouteResponse(route, viewerCompensationType),
+      ),
+      total,
+      page,
+      limit,
+      totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+    };
   }
 
   private requireCourierId(user: PublicUser): number {
@@ -483,6 +629,17 @@ export class RoutesService {
       throw new CourierProfileRequiredError();
     }
     return courierId;
+  }
+
+  private async ensureCourierOnline(courierId: number): Promise<void> {
+    const presence = await this.prisma.courierPresence.findUnique({
+      where: { courierId },
+      select: { shiftStatus: true },
+    });
+
+    if (presence?.shiftStatus !== CourierShiftStatus.ONLINE) {
+      throw new CourierMustBeOnlineError();
+    }
   }
 
   private async ensurePublishedRoute(routeId: number) {
@@ -525,7 +682,7 @@ export class RoutesService {
   }
 
   private buildRouteListWhere(
-    query: SearchRoutesQueryDto,
+    query: RouteListQueryFilters,
   ): Prisma.RouteWhereInput {
     const and: Prisma.RouteWhereInput[] = [{ published: true }];
 
@@ -731,10 +888,32 @@ export class RoutesService {
     return start;
   }
 
-  private toRouteResponse(route: RouteRecord): RouteResponse {
+  private toRouteResponse(
+    route: RouteRecord,
+    viewerCompensationType?: CourierCompensationType,
+  ): RouteResponse {
+    const { rewardTransaction, ...rest } = route;
+    const paymentComponents = this.parsePaymentComponents(
+      route.paymentComponents,
+    );
+    const compensationType =
+      route.courier?.compensationType ?? viewerCompensationType ?? null;
+
     return {
-      ...route,
-      paymentComponents: this.parsePaymentComponents(route.paymentComponents),
+      ...rest,
+      paymentComponents,
+      courierRewardAmount: this.courierRewardService.resolveAmount(
+        compensationType,
+        {
+          paymentAmount: route.paymentAmount,
+          paymentComponents,
+          rewardTransaction,
+        },
+      ),
+      waypoints: route.waypoints.map((waypoint) => {
+        const { publicAccessToken: _token, ...waypointRest } = waypoint;
+        return waypointRest;
+      }),
     };
   }
 

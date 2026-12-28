@@ -23,6 +23,7 @@ Content-Type: application/json
 | `GET` | `/users/me` | любой авторизованный | Текущий пользователь из JWT |
 | `GET` | `/users/couriers` | ADMIN | Список курьеров (пагинация) |
 | `GET` | `/users/couriers/:userId` | ADMIN | Детали курьера по **User.id** |
+| `PATCH` | `/users/couriers/:userId/compensation-type` | ADMIN, MODERATOR | Тип расчёта: `PERCENT` или `SALARY` |
 | `GET` | `/users/customers` | ADMIN | Список клиентов (пагинация) |
 | `GET` | `/users/customers/:userId` | ADMIN | Детали клиента по **User.id** |
 
@@ -54,9 +55,12 @@ type PublicCourierShift = {
   endAt: string | null;
 };
 
+type CourierCompensationType = 'PERCENT' | 'SALARY';
+
 type PublicCourier = {
   id: number; // Courier.id
   title: string | null;
+  compensationType: CourierCompensationType;
   courierPresence: PublicCourierPresence | null;
   /** Последняя смена по startAt */
   lastShift: PublicCourierShift | null;

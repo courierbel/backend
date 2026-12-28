@@ -92,8 +92,8 @@ export class RouteDistanceService implements OnModuleInit {
   }
 
   /**
-   * Считает геометрию отдельно от каждого PICKUP до каждого DELIVERY.
-   * Сегменты зон привязываются к DELIVERY-waypoint.
+   * Считает геометрию по цепочке: единственный PICKUP → DELIVERY₁ → … → DELIVERYₙ.
+   * Сегменты зон привязываются к destination DELIVERY-waypoint.
    */
   public async calculatePickupToDeliveryDistances(
     waypoints: RoutePoint[],
@@ -105,40 +105,41 @@ export class RouteDistanceService implements OnModuleInit {
       .map((waypoint, index) => ({ ...waypoint, index }))
       .filter((waypoint) => waypoint.waypointType === WaypointType.DELIVERY);
 
-    if (pickups.length === 0 || deliveries.length === 0) {
+    if (pickups.length !== 1 || deliveries.length === 0) {
       throw new RouteDistanceWaypointsRequiredError();
     }
 
-    const pairs = pickups.flatMap((pickup) =>
-      deliveries.map((delivery) => ({ pickup, delivery })),
-    );
-
+    const pickup = pickups[0];
+    const chain = [pickup, ...deliveries];
     const SERVICE_TIME_SECONDS = 60 * 15;
 
-    const legs = await Promise.all(
-      pairs.map(async ({ pickup, delivery }) => {
-        const geometry = await this.fetchRouteGeometry([
-          {
-            latitude: pickup.latitude,
-            longitude: pickup.longitude,
-          },
-          {
-            latitude: delivery.latitude,
-            longitude: delivery.longitude,
-          },
-        ]);
-        const zones = this.splitPathByZoneA(geometry.points);
-        const duration = geometry.duration * 1.2 + SERVICE_TIME_SECONDS;
+    const legs: DeliveryWaypointLeg[] = [];
 
-        return {
-          pickupWaypointIndex: pickup.index,
-          deliveryWaypointIndex: delivery.index,
-          segments: zones.segments,
-          outsideMeters: zones.outsideMeters,
-          duration,
-        } satisfies DeliveryWaypointLeg;
-      }),
-    );
+    for (let i = 1; i < chain.length; i++) {
+      const from = chain[i - 1];
+      const to = chain[i];
+
+      const geometry = await this.fetchRouteGeometry([
+        {
+          latitude: from.latitude,
+          longitude: from.longitude,
+        },
+        {
+          latitude: to.latitude,
+          longitude: to.longitude,
+        },
+      ]);
+      const zones = this.splitPathByZoneA(geometry.points);
+      const duration = geometry.duration * 1.2 + SERVICE_TIME_SECONDS;
+
+      legs.push({
+        pickupWaypointIndex: pickup.index,
+        deliveryWaypointIndex: to.index,
+        segments: zones.segments,
+        outsideMeters: zones.outsideMeters,
+        duration,
+      });
+    }
 
     return {
       duration: legs.reduce((sum, leg) => sum + leg.duration, 0),
