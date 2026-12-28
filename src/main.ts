@@ -17,6 +17,7 @@ async function bootstrap() {
       'http://178.172.244.168:3000',
       'http://192.168.0.11:3000',
       'https://xn--e1ajsbm9bl.xn--90ais',
+      'https://web-beta-steel-27.vercel.app',
     ],
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: true,
