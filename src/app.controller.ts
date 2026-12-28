@@ -8,4 +8,10 @@ export class AppController {
   healthCheck(): string {
     return 'OK';
   }
+
+  @Public()
+  @Get('')
+  getVersion(): string {
+    return '1.0.0';
+  }
 }
