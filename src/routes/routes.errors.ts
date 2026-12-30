@@ -36,6 +36,20 @@ export class DraftRouteHasCourierError extends DomainError {
   }
 }
 
+export class DraftRouteCompletedError extends DomainError {
+  constructor(routeId: number) {
+    super(`Cannot edit completed route: ${routeId}`);
+  }
+}
+
+export class DraftCannotDeleteVisitedWaypointError extends DomainError {
+  constructor(routeId: number, waypointId: number) {
+    super(
+      `Cannot delete visited waypoint ${waypointId} on route: ${routeId}`,
+    );
+  }
+}
+
 export class DraftRouteNotPublishedError extends DomainError {
   constructor(routeId: number) {
     super(`Route is not published: ${routeId}`);

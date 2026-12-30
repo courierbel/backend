@@ -18,6 +18,11 @@ export class PrismaService
       POSTGRES_DB: config.get('POSTGRES_DB', { infer: true }),
       DB_HOST: config.get('DB_HOST', { infer: true }),
       DB_PORT: config.get('DB_PORT', { infer: true }),
+      DB_URL_SUPABASE: config.get('DB_URL_SUPABASE', { infer: true }),
+      DB_HOST_SUPABASE: config.get('DB_HOST_SUPABASE', { infer: true }),
+      DB_PORT_SUPABASE: config.get('DB_PORT_SUPABASE', { infer: true }),
+      DB_DATABASE_SUPABASE: config.get('DB_DATABASE_SUPABASE', { infer: true }),
+      DB_USER_SUPABASE: config.get('DB_USER_SUPABASE', { infer: true }),
     });
 
     super({

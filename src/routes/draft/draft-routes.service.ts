@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   Prisma,
+  Role,
   TransactionType,
   WaypointType,
 } from '../../generated/prisma/client';
@@ -20,15 +21,18 @@ import { routeInclude, type RouteResponse } from '../routes.constants';
 import {
   CustomerProfileRequiredError,
   DraftCannotDeleteLastPickupError,
+  DraftCannotDeleteVisitedWaypointError,
   DraftDeliveryWaypointRequiredError,
   DraftNotReadyToPublishError,
   DraftPickupAlreadyExistsError,
   DraftPickupRequiredError,
   DraftRouteAlreadyPublishedError,
+  DraftRouteCompletedError,
   DraftRouteHasCourierError,
   DraftRouteNotFoundError,
   DraftRouteNotPublishedError,
   DraftWaypointNotFoundError,
+  RouteCustomerNotFoundError,
   RouteZonesNotInitializedError,
 } from '../routes.errors';
 import {
@@ -51,6 +55,7 @@ type DraftWaypoint = {
   comment: string | null;
   arrivalStart: Date | null;
   arrivalEnd: Date | null;
+  actualArrivalTime: Date | null;
 };
 
 type DraftRouteRecord = {
@@ -98,19 +103,18 @@ export class DraftRoutesService {
   }
 
   async getDraft(routeId: number, user: PublicUser): Promise<RouteResponse> {
-    const customerId = this.requireCustomerId(user);
-
-    const route = await this.prisma.route.findFirst({
-      where: {
-        id: routeId,
-        customerId,
-        published: false,
-      },
-      include: routeInclude,
-    });
+    const route = await this.findRouteForEditor(routeId, user);
 
     if (!route) {
       throw new DraftRouteNotFoundError(routeId);
+    }
+
+    if (!this.isAdmin(user) && route.published) {
+      throw new DraftRouteNotFoundError(routeId);
+    }
+
+    if (this.isAdmin(user) && route.published) {
+      this.assertAdminCanEditPublishedRoute(route);
     }
 
     const { rewardTransaction, ...rest } = route;
@@ -128,8 +132,7 @@ export class DraftRoutesService {
     user: PublicUser,
     dto: CreateDraftPickupWaypointDto,
   ): Promise<DraftMutationResult> {
-    const customerId = this.requireCustomerId(user);
-    const route = await this.getEditableDraft(routeId, customerId);
+    const route = await this.getEditableDraft(routeId, user);
 
     if (this.pickupsOf(route).length > 0) {
       throw new DraftPickupAlreadyExistsError(routeId);
@@ -191,8 +194,7 @@ export class DraftRoutesService {
     user: PublicUser,
     dto: CreateDraftDeliveryWaypointDto,
   ): Promise<DraftMutationResult> {
-    const customerId = this.requireCustomerId(user);
-    const route = await this.getEditableDraft(routeId, customerId);
+    const route = await this.getEditableDraft(routeId, user);
     const pickup = this.requirePickup(route);
 
     const { deliveryWaypointId, publicAccessToken } =
@@ -259,6 +261,7 @@ export class DraftRoutesService {
       comment: dto.comment ?? null,
       arrivalStart: dto.arrivalStart ?? null,
       arrivalEnd: dto.arrivalEnd ?? null,
+      actualArrivalTime: null,
     };
 
     const deliveries = [...this.deliveriesOf(route), deliveryWaypoint];
@@ -281,8 +284,7 @@ export class DraftRoutesService {
     user: PublicUser,
     dto: UpdateDraftWaypointDto,
   ): Promise<DraftMutationResult> {
-    const customerId = this.requireCustomerId(user);
-    const route = await this.getEditableDraft(routeId, customerId);
+    const route = await this.getEditableDraft(routeId, user);
     const waypoint = route.waypoints.find((item) => item.id === waypointId);
 
     if (!waypoint) {
@@ -357,8 +359,7 @@ export class DraftRoutesService {
     user: PublicUser,
     dto: UpdateDraftDeliveryItemsDto,
   ): Promise<DraftMutationResult> {
-    const customerId = this.requireCustomerId(user);
-    const route = await this.getEditableDraft(routeId, customerId);
+    const route = await this.getEditableDraft(routeId, user);
     const waypoint = route.waypoints.find((item) => item.id === waypointId);
 
     if (!waypoint) {
@@ -407,12 +408,15 @@ export class DraftRoutesService {
     waypointId: number,
     user: PublicUser,
   ): Promise<DraftMutationResult> {
-    const customerId = this.requireCustomerId(user);
-    const route = await this.getEditableDraft(routeId, customerId);
+    const route = await this.getEditableDraft(routeId, user);
     const waypoint = route.waypoints.find((item) => item.id === waypointId);
 
     if (!waypoint) {
       throw new DraftWaypointNotFoundError(routeId, waypointId);
+    }
+
+    if (waypoint.actualArrivalTime != null) {
+      throw new DraftCannotDeleteVisitedWaypointError(routeId, waypointId);
     }
 
     if (waypoint.waypointType === WaypointType.DELIVERY) {
@@ -427,8 +431,7 @@ export class DraftRoutesService {
   }
 
   async publish(routeId: number, user: PublicUser): Promise<RouteResponse> {
-    const customerId = this.requireCustomerId(user);
-    const route = await this.getEditableDraft(routeId, customerId);
+    const route = await this.getEditableDraft(routeId, user);
 
     const pickups = this.pickupsOf(route);
     const deliveries = this.deliveriesOf(route);
@@ -452,6 +455,7 @@ export class DraftRoutesService {
     }
 
     const paymentAmount = paymentComponents.totalPrice;
+    const payerUserId = await this.resolvePayerUserId(route.customerId, user);
 
     await this.prisma.$transaction(async (tx) => {
       let paymentTransactionId = route.paymentTransactionId;
@@ -459,7 +463,7 @@ export class DraftRoutesService {
       if (paymentAmount > 0) {
         if (paymentTransactionId == null) {
           const freeze = await this.transactionsService.apply(
-            user.id,
+            payerUserId,
             {
               type: TransactionType.FREEZE,
               amount: paymentAmount,
@@ -507,15 +511,7 @@ export class DraftRoutesService {
   }
 
   async unpublish(routeId: number, user: PublicUser): Promise<RouteResponse> {
-    const customerId = this.requireCustomerId(user);
-
-    const route = await this.prisma.route.findFirst({
-      where: {
-        id: routeId,
-        customerId,
-      },
-      include: routeInclude,
-    });
+    const route = await this.findRouteForEditor(routeId, user);
 
     if (!route) {
       throw new DraftRouteNotFoundError(routeId);
@@ -817,6 +813,7 @@ export class DraftRoutesService {
     comment: string | null;
     arrivalStart: Date | null;
     arrivalEnd: Date | null;
+    actualArrivalTime?: Date | null;
   }): DraftWaypoint {
     return {
       id: waypoint.id,
@@ -831,6 +828,7 @@ export class DraftRoutesService {
       comment: waypoint.comment,
       arrivalStart: waypoint.arrivalStart,
       arrivalEnd: waypoint.arrivalEnd,
+      actualArrivalTime: waypoint.actualArrivalTime ?? null,
     };
   }
 
@@ -868,13 +866,10 @@ export class DraftRoutesService {
 
   private async getEditableDraft(
     routeId: number,
-    customerId: number,
+    user: PublicUser,
   ): Promise<DraftRouteRecord> {
     const route = await this.prisma.route.findFirst({
-      where: {
-        id: routeId,
-        customerId,
-      },
+      where: this.routeAccessWhere(routeId, user),
       select: {
         id: true,
         customerId: true,
@@ -898,6 +893,7 @@ export class DraftRoutesService {
             comment: true,
             arrivalStart: true,
             arrivalEnd: true,
+            actualArrivalTime: true,
           },
           orderBy: { id: 'asc' },
         },
@@ -908,16 +904,112 @@ export class DraftRoutesService {
       throw new DraftRouteNotFoundError(routeId);
     }
 
-    if (route.published) {
-      throw new DraftRouteAlreadyPublishedError(routeId);
-    }
+    if (this.isAdmin(user)) {
+      this.assertAdminCanMutateRoute(route);
+    } else {
+      if (route.published) {
+        throw new DraftRouteAlreadyPublishedError(routeId);
+      }
 
-    if (route.courierId != null) {
-      throw new DraftRouteHasCourierError(routeId);
+      if (route.courierId != null) {
+        throw new DraftRouteHasCourierError(routeId);
+      }
     }
 
     const { courierId: _courierId, ...editable } = route;
     return editable;
+  }
+
+  private async findRouteForEditor(routeId: number, user: PublicUser) {
+    return this.prisma.route.findFirst({
+      where: this.routeAccessWhere(routeId, user),
+      include: routeInclude,
+    });
+  }
+
+  private routeAccessWhere(
+    routeId: number,
+    user: PublicUser,
+  ): Prisma.RouteWhereInput {
+    if (this.isAdmin(user)) {
+      return { id: routeId };
+    }
+
+    return {
+      id: routeId,
+      customerId: this.requireCustomerId(user),
+    };
+  }
+
+  private isAdmin(user: PublicUser): boolean {
+    return user.role === Role.ADMIN;
+  }
+
+  private assertAdminCanMutateRoute(
+    route: {
+      id: number;
+      published: boolean;
+      courierId: number | null;
+      waypoints: Array<{ actualArrivalTime: Date | null }>;
+    },
+  ): void {
+    if (this.isRouteCompleted(route.waypoints)) {
+      throw new DraftRouteCompletedError(route.id);
+    }
+
+    if (!route.published) {
+      if (route.courierId != null) {
+        throw new DraftRouteHasCourierError(route.id);
+      }
+      return;
+    }
+
+    if (route.courierId == null) {
+      throw new DraftRouteAlreadyPublishedError(route.id);
+    }
+  }
+
+  private assertAdminCanEditPublishedRoute(route: {
+    id: number;
+    courierId: number | null;
+    waypoints: Array<{ actualArrivalTime: Date | null }>;
+  }): void {
+    if (route.courierId == null) {
+      throw new DraftRouteAlreadyPublishedError(route.id);
+    }
+
+    if (this.isRouteCompleted(route.waypoints)) {
+      throw new DraftRouteCompletedError(route.id);
+    }
+  }
+
+  private isRouteCompleted(
+    waypoints: Array<{ actualArrivalTime: Date | null }>,
+  ): boolean {
+    return (
+      waypoints.length > 0 &&
+      waypoints.every((waypoint) => waypoint.actualArrivalTime != null)
+    );
+  }
+
+  private async resolvePayerUserId(
+    customerId: number,
+    user: PublicUser,
+  ): Promise<number> {
+    if (!this.isAdmin(user)) {
+      return user.id;
+    }
+
+    const customer = await this.prisma.customer.findUnique({
+      where: { id: customerId },
+      select: { userId: true },
+    });
+
+    if (!customer) {
+      throw new RouteCustomerNotFoundError(customerId);
+    }
+
+    return customer.userId;
   }
 
   private parsePaymentComponents(

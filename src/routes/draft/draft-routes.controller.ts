@@ -20,16 +20,19 @@ import type { PublicUser } from '../../users/users.service';
 import {
   CustomerProfileRequiredError,
   DraftCannotDeleteLastPickupError,
+  DraftCannotDeleteVisitedWaypointError,
   DraftDeliveryWaypointRequiredError,
   DraftNotReadyToPublishError,
   DraftNothingToUndoError,
   DraftPickupAlreadyExistsError,
   DraftPickupRequiredError,
   DraftRouteAlreadyPublishedError,
+  DraftRouteCompletedError,
   DraftRouteHasCourierError,
   DraftRouteNotFoundError,
   DraftRouteNotPublishedError,
   DraftWaypointNotFoundError,
+  RouteCustomerNotFoundError,
   RouteDistanceWaypointsRequiredError,
   RouteZonesNotInitializedError,
 } from '../routes.errors';
@@ -55,7 +58,7 @@ export class DraftRoutesController {
     }
   }
 
-  @Roles(Role.CUSTOMER)
+  @Roles(Role.CUSTOMER, Role.ADMIN)
   @Get(':routeId')
   async getDraft(
     @Param('routeId', ParseIntPipe) routeId: number,
@@ -68,7 +71,7 @@ export class DraftRoutesController {
     }
   }
 
-  @Roles(Role.CUSTOMER)
+  @Roles(Role.CUSTOMER, Role.ADMIN)
   @Post(':routeId/pickup')
   async addPickup(
     @Param('routeId', ParseIntPipe) routeId: number,
@@ -82,7 +85,7 @@ export class DraftRoutesController {
     }
   }
 
-  @Roles(Role.CUSTOMER)
+  @Roles(Role.CUSTOMER, Role.ADMIN)
   @Post(':routeId/delivery')
   async addDelivery(
     @Param('routeId', ParseIntPipe) routeId: number,
@@ -96,7 +99,7 @@ export class DraftRoutesController {
     }
   }
 
-  @Roles(Role.CUSTOMER)
+  @Roles(Role.CUSTOMER, Role.ADMIN)
   @Patch(':routeId/waypoints/:waypointId')
   async updateWaypoint(
     @Param('routeId', ParseIntPipe) routeId: number,
@@ -116,7 +119,7 @@ export class DraftRoutesController {
     }
   }
 
-  @Roles(Role.CUSTOMER)
+  @Roles(Role.CUSTOMER, Role.ADMIN)
   @Patch(':routeId/waypoints/:waypointId/items')
   async updateDeliveryItems(
     @Param('routeId', ParseIntPipe) routeId: number,
@@ -136,7 +139,7 @@ export class DraftRoutesController {
     }
   }
 
-  @Roles(Role.CUSTOMER)
+  @Roles(Role.CUSTOMER, Role.ADMIN)
   @Delete(':routeId/waypoints/:waypointId')
   async deleteWaypoint(
     @Param('routeId', ParseIntPipe) routeId: number,
@@ -154,7 +157,7 @@ export class DraftRoutesController {
     }
   }
 
-  @Roles(Role.CUSTOMER)
+  @Roles(Role.CUSTOMER, Role.ADMIN)
   @Post(':routeId/publish')
   async publish(
     @Param('routeId', ParseIntPipe) routeId: number,
@@ -167,7 +170,7 @@ export class DraftRoutesController {
     }
   }
 
-  @Roles(Role.CUSTOMER)
+  @Roles(Role.CUSTOMER, Role.ADMIN)
   @Post(':routeId/unpublish')
   async unpublish(
     @Param('routeId', ParseIntPipe) routeId: number,
@@ -213,6 +216,18 @@ export class DraftRoutesController {
       );
     }
 
+    if (error instanceof DraftRouteCompletedError) {
+      throw new ConflictException(
+        'Нельзя редактировать маршрут: доставка уже завершена',
+      );
+    }
+
+    if (error instanceof DraftCannotDeleteVisitedWaypointError) {
+      throw new ConflictException(
+        'Нельзя удалить точку, которую курьер уже посетил',
+      );
+    }
+
     if (error instanceof DraftRouteNotPublishedError) {
       throw new ConflictException('Маршрут ещё не опубликован');
     }
@@ -245,6 +260,10 @@ export class DraftRoutesController {
       throw new BadRequestException(
         'Редактирование items доступно только для DELIVERY',
       );
+    }
+
+    if (error instanceof RouteCustomerNotFoundError) {
+      throw new NotFoundException('Заказчик не найден');
     }
 
     if (error instanceof InsufficientBalanceError) {

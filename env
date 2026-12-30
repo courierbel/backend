@@ -1,0 +1,73 @@
+# Application
+NODE_ENV=development
+PORT=8000
+
+# Database configuration
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD='@?/yG*RCx2?Z23d'
+POSTGRES_DB=postgres
+DB_HOST=db.vvpupstnsbtsdvvjsmig.supabase.co
+DB_PORT=5432
+
+# Supabase database configuration
+DB_URL_SUPABASE=postgresql://postgres.vvpupstnsbtsdvvjsmig:[PASSWORD]@aws-0-eu-west-1.pooler.supabase.com:6543/postgres
+DB_HOST_SUPABASE=aws-0-eu-west-1.pooler.supabase.com
+DB_PORT_SUPABASE=6543
+DB_DATABASE_SUPABASE=postgres
+DB_USER_SUPABASE=postgres.vvpupstnsbtsdvvjsmig
+
+# redis
+REDIS_HOST=localhost
+REDIS_PORT=6379
+
+# Mail
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=465
+EMAIL_SECURE=true
+EMAIL_AUTH_USER=evo.info.by@gmail.com
+EMAIL_AUTH_PASSWORD=iburfnbmxiwaqjmm
+EMAIL_DEFAULT_FROM='"No Reply" <evo.info.by@gmail.com>'
+
+# JWT configuration
+JWT_SECRET=your-secret-key
+JWT_EXPIRES_IN=30d
+REFRESH_TOKEN_SECRET=your-refresh-secret-key
+REFRESH_TOKEN_EXPIRES_IN=1d
+ADMIN_JWT_SECRET=your-secret-key
+ADMIN_JWT_EXPIRES_IN=1h
+ADMIN_REFRESH_TOKEN_SECRET=your-refresh-secret-key
+ADMIN_REFRESH_TOKEN_EXPIRES_IN=1d
+
+S3_STORAGE_ACCESS_KEY_ID=K1CMJ6FNADWVXHV8Q8U4
+S3_STORAGE_SECRET_ACCESS_KEY=CGt9YAWqyBOh9e4No0qHLxOoTqkmQyxs3njLl51Y
+S3_STORAGE_REGION=BTC
+S3_STORAGE_BUCKET='spryfin-bucket'
+S3_STORAGE_ENDPOINT='https://storage-319.s3hoster.by'
+
+BASE_TARIFF_SCHEMA='{"byCar": {"1": {"price": 15, "displayName": "От 0 до 5 кг", "weightRange": [0, 5]}, "2": {"price": 20, "displayName": "От 5 до 10 кг", "weightRange": [5, 10]}, "3": {"price": 25, "displayName": "От 10 до 15 кг", "weightRange": [10, 15]}, "4": {"price": 30, "displayName": "От 15 до 20 кг", "weightRange": [15, 20]}, "5": {"price": 35, "displayName": "От 20 до 25 кг", "weightRange": [20, 25]}, "6": {"price": 40, "displayName": "От 25 до 30 кг", "weightRange": [25, 30]}, "7": {"price": 45, "displayName": "От 30 до 50 кг", "weightRange": [30, 50]}}, "byFoot": {"1": {"price": 13, "displayName": "От 0 до 1 кг", "weightRange": [0, 1]}, "2": {"price": 14, "displayName": "От 1 до 3 кг", "weightRange": [1, 3]}, "3": {"price": 15, "displayName": "От 3 до 5 кг", "weightRange": [3, 5]}}, "minDeliveryCommission": 5, "extraDeliveryCommissionPercent": 20, "fastDeliveryConst": 5, "longDistanceConst": 5, "courierReturnConst": {"car": 15, "foot": 13}, "coefficientsByKilometer": 1}'
+
+ADMIN_EMAIL='admin@курьеръ.бел'
+
+SMS_API_ENDPOINT=https://app.sms.by/api/v1/sendQuickSMS
+SMS_API_KEY=5461acf2b6ffa3f8cfba8dce23da9b72
+SMS_API_ALPHA_NAME_ID=5924
+
+MASTER_VERIFICATION_CODE=345678
+
+AVAILABLE_OVERDRAFT_DEFAULT=20
+LEGAL_ENTITY_CUSTOMER_AVAILABLE_OVERDRAFT_DEFAULT=500
+ENCRYPTION_KEY=FzBBzem6C7yHD9TgV19CXX6VzFSTzVHt
+
+BOT_API_KEY=8057338670:AAFzbEJr8AeE071wNwJkCzzug6syjglRNYM
+GROUP_CHAT_ID=-1002684466338
+
+WEBPAY_API_URL=https://securesandbox.webpay.by/api/v1/payment
+WEBPAY_STORE_ID=715540001
+WEBPAY_SECRET_KEY=sk_mnpqvIUaFWSyfJdkyO5zzekc8aqKh
+WEBPAY_CURRENCY=BYN
+WEBPAY_TEST=1
+WEBPAY_STORE_NAME='Курьеръ.бел'
+WEBPAY_RETURN_URL=http://localhost:3000/payment-info/success
+WEBPAY_CANCEL_RETURN_URL=http://localhost:3000/payment-info/cancel
+WEBPAY_NOTIFY_URL=https://xn--e1ajsbm9bl.xn--90ais/api/payment/notify
+WEBPAY_LANGUAGE_ID=russian
